@@ -1,3 +1,4 @@
+import FileActions from '@/components/file-actions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import AppLayout from '@/layouts/app-layout';
@@ -25,6 +26,7 @@ type Respuesta = {
 type Props = {
     documento: {
         id_correspondencia: number;
+        id_incidencia: number | null;
         asunto: string;
         numero_oficio: string | null;
         remitente: string;
@@ -40,6 +42,7 @@ type Props = {
     };
     isAdmin: boolean;
     canRespond: boolean;
+    canViewIncident: boolean;
     status: string | null;
     destinatarios: Destinatario[];
     archivos: { id_archivo: number; nombre_archivo: string; clase: string; id_adjunto_incidencia: number | null }[];
@@ -113,6 +116,40 @@ function Responder({ id, destinatario }: { id: number; destinatario?: Destinatar
         </form>
     );
 }
+function SolicitarRespuesta({ id, revision }: { id: number; revision: number }) {
+    const form = useForm({ revision, nota: '', fecha_limite: '' });
+    return (
+        <form
+            className="space-y-3 rounded-xl border p-5"
+            onSubmit={(event) => {
+                event.preventDefault();
+                form.post(route('correspondencia.requestResponse', id), { preserveScroll: true });
+            }}
+        >
+            <h3 className="font-semibold">Solicitar respuesta</h3>
+            <p className="text-muted-foreground text-sm">
+                Este oficio fue publicado sin requerir respuesta. Activa la solicitud para habilitar comentarios y PDF del destinatario, después de
+                confirmar su recepción.
+            </p>
+            <label className="block">
+                Motivo de la solicitud
+                <textarea
+                    required
+                    maxLength={3000}
+                    className="bg-background mt-1 block w-full rounded-md border p-3"
+                    value={form.data.nota}
+                    onChange={(event) => form.setData('nota', event.target.value)}
+                />
+            </label>
+            <label className="block">
+                Fecha límite (opcional)
+                <Input type="date" value={form.data.fecha_limite} onChange={(event) => form.setData('fecha_limite', event.target.value)} />
+            </label>
+            <Errors errors={form.errors} />
+            <Button disabled={form.processing}>Activar solicitud de respuesta</Button>
+        </form>
+    );
+}
 function Revisar({ id, respuesta }: { id: number; respuesta: Respuesta }) {
     const form = useForm({ estado: 'Atendida', observaciones: '', revision: respuesta.revision });
     return (
@@ -148,7 +185,17 @@ function Revisar({ id, respuesta }: { id: number; respuesta: Respuesta }) {
         </form>
     );
 }
-export default function CorrespondenciaDetalle({ documento: d, isAdmin, canRespond, status, destinatarios, archivos, respuestas, historial }: Props) {
+export default function CorrespondenciaDetalle({
+    documento: d,
+    isAdmin,
+    canRespond,
+    canViewIncident,
+    status,
+    destinatarios,
+    archivos,
+    respuestas,
+    historial,
+}: Props) {
     const action = useForm({ revision: d.revision });
     const seguimiento = useForm({
         revision: d.revision,
@@ -172,6 +219,11 @@ export default function CorrespondenciaDetalle({ documento: d, isAdmin, canRespo
                     <p role="status" className="bg-muted rounded-lg p-4">
                         {status}
                     </p>
+                )}
+                {d.id_incidencia && canViewIncident && (
+                    <Link className="text-primary underline" href={route('incidencias.show', d.id_incidencia)}>
+                        Consultar incidencia relacionada y su historial
+                    </Link>
                 )}
                 <Errors errors={action.errors} />
                 <section className="grid gap-3 rounded-xl border p-5 sm:grid-cols-2">
@@ -201,13 +253,11 @@ export default function CorrespondenciaDetalle({ documento: d, isAdmin, canRespo
                 <section className="space-y-3">
                     <h2 className="text-lg font-semibold">Archivos</h2>
                     {archivos.map((a) => (
-                        <a
-                            className="hover:border-primary block rounded-xl border p-4"
-                            key={a.id_archivo}
+                        <FileActions
                             href={route('correspondencia.download', [d.id_correspondencia, a.id_archivo])}
-                        >
-                            {a.clase} · {a.nombre_archivo} {a.id_adjunto_incidencia ? '(vinculado a incidencia)' : ''} · Descargar PDF
-                        </a>
+                            name={a.nombre_archivo}
+                            key={a.id_archivo}
+                        />
                     ))}
                 </section>
                 {isAdmin && d.estado === 'Borrador' && (
@@ -270,6 +320,34 @@ export default function CorrespondenciaDetalle({ documento: d, isAdmin, canRespo
                 </section>
                 <section className="space-y-3">
                     <h2 className="text-lg font-semibold">Respuestas</h2>
+                    {!open && <p className="text-muted-foreground">Las respuestas se reciben cuando el oficio está En seguimiento.</p>}
+                    {!isAdmin && open && !d.requiere_respuesta && (
+                        <p className="rounded-lg border p-3">
+                            Este oficio es informativo: Enseñanza no ha solicitado una respuesta. Puedes confirmar su recepción.
+                        </p>
+                    )}
+                    {!isAdmin && open && d.requiere_respuesta && !canRespond && (
+                        <p className="rounded-lg border p-3">
+                            Tu cuenta no tiene permiso para responder. Solicita al administrador revisar el acceso al módulo de Correspondencia.
+                        </p>
+                    )}
+                    {!isAdmin && canRespond && open && d.requiere_respuesta && destinatarios.some((p) => !p.confirmado_at) && (
+                        <p className="rounded-lg border p-3">
+                            Primero pulsa «Confirmar recepción» en el apartado anterior. Después aparecerá el formulario para comentar y adjuntar un
+                            PDF.
+                        </p>
+                    )}
+                    {!isAdmin && open && respuestas.some((r) => r.estado === 'Pendiente') && (
+                        <p className="text-muted-foreground">
+                            Tu respuesta está pendiente de revisión. Podrás enviar otra si Enseñanza solicita correcciones.
+                        </p>
+                    )}
+                    {isAdmin && open && !d.destinatario_externo && (
+                        <p className="text-muted-foreground">
+                            Este oficio está dirigido a pasantes. La respuesta debe entregarse desde la cuenta del destinatario. El registro
+                            administrativo de respuestas externas está disponible cuando existe una contraparte externa.
+                        </p>
+                    )}
                     {!respuestas.length && <p className="text-muted-foreground">Aún no hay respuestas registradas.</p>}
                     {respuestas.map((r) => (
                         <article className="rounded-xl border p-5" key={r.id_respuesta}>
@@ -287,12 +365,10 @@ export default function CorrespondenciaDetalle({ documento: d, isAdmin, canRespo
                             </p>
                             <p className="mt-3 whitespace-pre-wrap">{r.comentario}</p>
                             {r.nombre_archivo && (
-                                <a
-                                    className="mt-3 block underline"
+                                <FileActions
                                     href={route('correspondencia.downloadResponse', [d.id_correspondencia, r.id_respuesta])}
-                                >
-                                    Descargar {r.nombre_archivo}
-                                </a>
+                                    name={r.nombre_archivo}
+                                />
                             )}
                             {r.observaciones && <p className="bg-muted mt-3 rounded-md p-3">Observaciones: {r.observaciones}</p>}
                             {isAdmin && open && r.id_destinatario && r.estado === 'Pendiente' && (
@@ -301,6 +377,7 @@ export default function CorrespondenciaDetalle({ documento: d, isAdmin, canRespo
                         </article>
                     ))}
                 </section>
+                {isAdmin && open && !d.requiere_respuesta && <SolicitarRespuesta key={d.revision} id={d.id_correspondencia} revision={d.revision} />}
                 {canRespond &&
                     open &&
                     (isAdmin

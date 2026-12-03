@@ -1,7 +1,7 @@
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import AppLayout from '@/layouts/app-layout';
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 
 interface Participation {
     id_personal: number;
@@ -46,6 +46,7 @@ export default function PersonalRecords({
     promocion,
     historialPeriodos = [],
 }: Props) {
+    const { pendingRegistration } = usePage<{ pendingRegistration: boolean }>().props;
     return (
         <AppLayout
             breadcrumbs={[
@@ -62,6 +63,9 @@ export default function PersonalRecords({
                 )}
                 {isAdmin && (
                     <div className="flex flex-wrap gap-3">
+                        <Button variant="outline" asChild>
+                            <Link href={route('personal.dataset')}>Agregar por dataset</Link>
+                        </Button>
                         <Button asChild>
                             <Link href={route('personal.create')}>Registrar personal en formación</Link>
                         </Button>
@@ -78,7 +82,7 @@ export default function PersonalRecords({
                             : 'Solo se muestran tus participaciones o las asignadas a tu asesoría vigente, según tus roles.'}
                     </p>
                 </div>
-                {!isAdmin && !linked && (
+                {!isAdmin && !linked && !pendingRegistration && (
                     <p role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-5 text-sm">
                         Tu cuenta aún no tiene una persona vigente vinculada. Solicita al administrador que revise el vínculo en Usuarios y permisos.
                     </p>

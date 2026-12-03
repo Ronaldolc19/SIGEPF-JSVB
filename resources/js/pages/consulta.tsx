@@ -1,8 +1,9 @@
+import FileActions from '@/components/file-actions';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import AppLayout from '@/layouts/app-layout';
 import { Head, Link, useForm } from '@inertiajs/react';
-import { BookOpen, Download, FileText, Plus } from 'lucide-react';
+import { BookOpen, FileText, Plus } from 'lucide-react';
 
 export type CatalogOption = { id: number; nombre: string };
 type Material = {
@@ -191,12 +192,7 @@ export default function Consulta({ materiales, tipos, carreras, personalTipos, f
                                 <p className="text-muted-foreground mt-2 break-all">{material.nombre_archivo}</p>
                             </details>
                             <div className="mt-auto flex flex-wrap items-center gap-3 pt-2">
-                                <Button asChild>
-                                    <a href={route('consulta.download', material.id_material)}>
-                                        <Download className="size-4" />
-                                        Descargar
-                                    </a>
-                                </Button>
+                                <FileActions href={route('consulta.download', material.id_material)} name={material.nombre_archivo} />
                                 {isAdmin && (
                                     <>
                                         <Button asChild variant="outline">

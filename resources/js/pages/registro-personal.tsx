@@ -7,6 +7,7 @@ import { Head, Link, useForm } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 
 type Props = {
+    selfRegistration?: boolean;
     promociones: {
         id_promocion: number;
         nombre: string;
@@ -59,7 +60,7 @@ export default function RegistroPersonal(props: Props) {
     return <Editor key={props.personalId ?? props.initial?.id_persona ?? props.account?.id ?? 'new'} {...props} />;
 }
 
-function Editor({ initial = {}, personalId = null, account = null, promociones, selectedPromotion }: Props) {
+function Editor({ initial = {}, personalId = null, account = null, promociones, selectedPromotion, selfRegistration = false }: Props) {
     const selected = promociones.find((p) => p.id_promocion === selectedPromotion);
     const form = useForm<Record<string, string>>({
         ...Object.fromEntries([...references, ...fields].map(([key]) => [key, String(initial[key] ?? '')])),
@@ -81,7 +82,7 @@ function Editor({ initial = {}, personalId = null, account = null, promociones, 
     const [unitLoading, setUnitLoading] = useState(false);
     const [customDates, setCustomDates] = useState(!!initial.id_adscripcion);
     const heading = useRef<HTMLHeadingElement>(null);
-    const title = personalId ? 'Editar registro del pasante' : 'Registrar personal en formación';
+    const title = selfRegistration ? 'Completar mi registro' : personalId ? 'Editar registro del pasante' : 'Registrar personal en formación';
     useEffect(() => {
         heading.current?.focus();
     }, [step]);
@@ -94,7 +95,10 @@ function Editor({ initial = {}, personalId = null, account = null, promociones, 
         }
         const abort = new AbortController();
         setUnitLoading(true);
-        fetch(route('personal.unidad', form.data.id_unidad), { signal: abort.signal, headers: { Accept: 'application/json' } })
+        fetch(route(selfRegistration ? 'mi-registro.unidad' : 'personal.unidad', form.data.id_unidad), {
+            signal: abort.signal,
+            headers: { Accept: 'application/json' },
+        })
             .then((response) => {
                 if (!response.ok || response.redirected) throw new Error();
                 return response.json();
@@ -109,7 +113,7 @@ function Editor({ initial = {}, personalId = null, account = null, promociones, 
                 if (!abort.signal.aborted) setUnitLoading(false);
             });
         return () => abort.abort();
-    }, [form.data.id_unidad]);
+    }, [form.data.id_unidad, selfRegistration]);
     function change(key: string, value: string) {
         form.setData((current) => {
             const data = { ...current, [key]: value };
@@ -143,7 +147,7 @@ function Editor({ initial = {}, personalId = null, account = null, promociones, 
     return (
         <AppLayout
             breadcrumbs={[
-                { title: 'Personal en formación', href: route('personal.index') },
+                { title: 'Personal en formación', href: route(selfRegistration ? 'pasante.dashboard' : 'personal.index') },
                 { title, href: '#' },
             ]}
         >
@@ -194,7 +198,7 @@ function Editor({ initial = {}, personalId = null, account = null, promociones, 
                             return;
                         }
                         if (personalId) form.put(route('personal.registro.update', personalId), { onError: errorStep });
-                        else form.post(route('personal.store'), { onError: errorStep });
+                        else form.post(route(selfRegistration ? 'mi-registro.store' : 'personal.store'), { onError: errorStep });
                     }}
                 >
                     <section className="bg-card space-y-5 rounded-xl border p-5 md:p-7">
@@ -302,6 +306,7 @@ function Editor({ initial = {}, personalId = null, account = null, promociones, 
                                                 id={key}
                                                 type={type}
                                                 required={required}
+                                                readOnly={selfRegistration && ['nombre', 'ap', 'am', 'correo', 'curp'].includes(key)}
                                                 maxLength={max}
                                                 value={form.data[key]}
                                                 step={key === 'promedio' ? '0.01' : undefined}
@@ -324,6 +329,7 @@ function Editor({ initial = {}, personalId = null, account = null, promociones, 
                                                     <select
                                                         id={key}
                                                         className="bg-background block w-full rounded-md border p-2"
+                                                        disabled={selfRegistration}
                                                         value={form.data.id_carrera}
                                                         onChange={(e) => change('id_carrera', e.target.value)}
                                                     >
@@ -337,6 +343,8 @@ function Editor({ initial = {}, personalId = null, account = null, promociones, 
                                                 </div>
                                             ) : (
                                                 <RegistrationCatalog
+                                                    allowCreate={!selfRegistration}
+                                                    optionsRoute={selfRegistration ? 'mi-registro.options' : 'catalogos.options'}
                                                     id={key}
                                                     label={label}
                                                     catalogo={catalogo}
@@ -381,14 +389,16 @@ function Editor({ initial = {}, personalId = null, account = null, promociones, 
                                     ) : (
                                         <p className="text-muted-foreground text-sm">Selecciona una unidad para consultar sus datos.</p>
                                     )}
-                                    <a
-                                        href={route('catalogos.show', 'unidades_medicas')}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="text-primary text-sm underline"
-                                    >
-                                        Consultar o completar unidades (abre otra pestaña)
-                                    </a>
+                                    {!selfRegistration && (
+                                        <a
+                                            href={route('catalogos.show', 'unidades_medicas')}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="text-primary text-sm underline"
+                                        >
+                                            Consultar o completar unidades (abre otra pestaña)
+                                        </a>
+                                    )}
                                 </section>
                                 <label className="flex items-center gap-2 text-sm">
                                     <input
@@ -485,7 +495,7 @@ function Editor({ initial = {}, personalId = null, account = null, promociones, 
                             Anterior
                         </Button>
                         <Link
-                            href={personalId ? route('personal.show', personalId) : route('personal.index')}
+                            href={personalId ? route('personal.show', personalId) : route(selfRegistration ? 'pasante.dashboard' : 'personal.index')}
                             className="text-muted-foreground text-sm underline"
                         >
                             Cancelar

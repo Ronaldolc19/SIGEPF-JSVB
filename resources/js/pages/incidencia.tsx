@@ -1,3 +1,4 @@
+import FileActions from '@/components/file-actions';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -31,6 +32,7 @@ type Props = {
     tipo: string;
     unidad: string | null;
     archivos: Attachment[];
+    correspondencia: { id_correspondencia: number; numero_oficio: string | null; asunto: string; estado: string }[];
     expedienteArchivos: { id_archivo_expediente: number; nombre_archivo: string }[];
     historial: { id_seguimiento: number; nota: string; autor: string; estado_anterior: string; estado_nuevo: string; created_at: string }[];
     canManage: boolean;
@@ -43,6 +45,7 @@ export default function Incidencia({
     tipo,
     unidad,
     archivos,
+    correspondencia,
     expedienteArchivos,
     historial,
     canManage,
@@ -54,7 +57,7 @@ export default function Incidencia({
     return (
         <AppLayout
             breadcrumbs={[
-                { title: 'Incidencias y oficios', href: route('incidencias.index') },
+                { title: 'Incidencias', href: route('incidencias.index') },
                 { title: `Incidencia #${id}`, href: '#' },
             ]}
         >
@@ -94,16 +97,21 @@ export default function Incidencia({
                         </div>
                     )}
                 </section>
-                <section className="bg-card space-y-4 rounded-xl border p-5">
-                    <h2 className="text-lg font-semibold">Oficios para el pasante</h2>
-                    <p className="text-muted-foreground text-sm">Los oficios publicados por Enseñanza están disponibles aquí para su descarga.</p>
-                    <Files
-                        files={archivos.filter((file) => file.clase === 'oficio')}
-                        id={id}
-                        empty="Todavía no hay oficios enviados para esta incidencia."
-                    />
-                    {canReview && <Upload key={'oficio-' + id} id={id} clase="oficio" />}
-                </section>
+                {correspondencia.length > 0 && (
+                    <section className="bg-card space-y-3 rounded-xl border p-5">
+                        <h2 className="text-lg font-semibold">Correspondencia relacionada</h2>
+                        <p className="text-muted-foreground text-sm">Los oficios y sus respuestas se gestionan en Correspondencia.</p>
+                        {correspondencia.map((item) => (
+                            <p key={item.id_correspondencia}>
+                                <Link className="text-primary underline" href={route('correspondencia.show', item.id_correspondencia)}>
+                                    {item.numero_oficio ? `${item.numero_oficio} - ` : ''}
+                                    {item.asunto}
+                                </Link>{' '}
+                                - {item.estado}
+                            </p>
+                        ))}
+                    </section>
+                )}
                 <section className="bg-card space-y-4 rounded-xl border p-5">
                     <h2 className="text-lg font-semibold">Documentos de respaldo</h2>
                     <Files
@@ -113,7 +121,7 @@ export default function Incidencia({
                     />
                     {canManage && open && (
                         <>
-                            <Upload key={'evidencia-' + id} id={id} clase="evidencia" />
+                            <Upload key={'evidencia-' + id} id={id} />
                             <LinkEvidence id={id} options={expedienteArchivos} />
                         </>
                     )}
@@ -155,14 +163,7 @@ function Files({ files, id, empty }: { files: Attachment[]; id: number; empty: s
             {files.map((file) => (
                 <li key={file.id_adjunto} className="rounded-lg border p-4">
                     <p className="font-medium">{file.asunto}</p>
-                    {file.numero_oficio && (
-                        <p className="text-muted-foreground mt-1 text-sm">
-                            Oficio {file.numero_oficio} · {file.fecha_oficio}
-                        </p>
-                    )}
-                    <a href={route('incidencias.download', [id, file.id_adjunto])} className="text-primary mt-2 inline-block break-all underline">
-                        Descargar {file.nombre_archivo}
-                    </a>
+                    <FileActions href={route('incidencias.download', [id, file.id_adjunto])} name={file.nombre_archivo} />
                 </li>
             ))}
         </ul>
@@ -170,14 +171,9 @@ function Files({ files, id, empty }: { files: Attachment[]; id: number; empty: s
         <p className="text-muted-foreground text-sm">{empty}</p>
     );
 }
-function Upload({ id, clase }: { id: number; clase: 'oficio' | 'evidencia' }) {
-    const form = useForm<{ clase: string; asunto: string; numero_oficio: string; fecha_oficio: string; archivo: File | null }>({
-        clase,
-        asunto: '',
-        numero_oficio: '',
-        fecha_oficio: '',
-        archivo: null,
-    });
+function Upload({ id }: { id: number }) {
+    const clase = 'evidencia';
+    const form = useForm<{ clase: string; asunto: string; archivo: File | null }>({ clase, asunto: '', archivo: null });
     const input = useRef<HTMLInputElement>(null);
     return (
         <form
@@ -194,13 +190,7 @@ function Upload({ id, clase }: { id: number; clase: 'oficio' | 'evidencia' }) {
                 });
             }}
         >
-            <h3 className="font-semibold">{clase === 'oficio' ? 'Enviar oficio al pasante' : 'Adjuntar evidencia'}</h3>
-            {clase === 'oficio' && (
-                <p className="text-muted-foreground text-sm">
-                    Adjunta el oficio oficial en PDF. Al enviarlo quedará disponible en esta incidencia para el pasante; no se envía por correo
-                    electrónico.
-                </p>
-            )}
+            <h3 className="font-semibold">Adjuntar evidencia</h3>
             <div className="grid gap-4 sm:grid-cols-2">
                 <div className="sm:col-span-2">
                     <label htmlFor={'asunto-' + clase}>Asunto *</label>
@@ -212,30 +202,6 @@ function Upload({ id, clase }: { id: number; clase: 'oficio' | 'evidencia' }) {
                     />
                     <InputError message={form.errors.asunto} />
                 </div>
-                {clase === 'oficio' && (
-                    <>
-                        <div>
-                            <label htmlFor="numero-oficio">Número de oficio *</label>
-                            <Input
-                                id="numero-oficio"
-                                maxLength={100}
-                                value={form.data.numero_oficio}
-                                onChange={(event) => form.setData('numero_oficio', event.target.value)}
-                            />
-                            <InputError message={form.errors.numero_oficio} />
-                        </div>
-                        <div>
-                            <label htmlFor="fecha-oficio">Fecha del oficio *</label>
-                            <Input
-                                id="fecha-oficio"
-                                type="date"
-                                value={form.data.fecha_oficio}
-                                onChange={(event) => form.setData('fecha_oficio', event.target.value)}
-                            />
-                            <InputError message={form.errors.fecha_oficio} />
-                        </div>
-                    </>
-                )}
             </div>
             <div>
                 <label htmlFor={'archivo-' + clase}>Archivo · máximo 10 MB *</label>
@@ -243,7 +209,7 @@ function Upload({ id, clase }: { id: number; clase: 'oficio' | 'evidencia' }) {
                     ref={input}
                     id={'archivo-' + clase}
                     type="file"
-                    accept={clase === 'oficio' ? '.pdf' : '.pdf,.jpg,.jpeg,.png'}
+                    accept=".pdf,.jpg,.jpeg,.png"
                     disabled={form.processing}
                     onChange={(event) => {
                         const file = event.target.files?.[0] ?? null;
@@ -257,9 +223,7 @@ function Upload({ id, clase }: { id: number; clase: 'oficio' | 'evidencia' }) {
                 <InputError message={form.errors.archivo} />
             </div>
             {form.progress && <p role="status">Subiendo: {form.progress.percentage}%</p>}
-            <Button disabled={form.processing || !form.data.archivo}>
-                {form.processing ? 'Enviando…' : clase === 'oficio' ? 'Enviar oficio al pasante' : 'Adjuntar evidencia'}
-            </Button>
+            <Button disabled={form.processing || !form.data.archivo}>{form.processing ? 'Enviando…' : 'Adjuntar evidencia'}</Button>
         </form>
     );
 }
@@ -356,16 +320,14 @@ function Followup({ incident, admin }: { incident: Incident; admin: boolean }) {
                         rows={3}
                         maxLength={5000}
                         className="bg-background mt-2 w-full rounded-md border p-3"
-                        placeholder="Ejemplo: permiso autorizado mediante oficio… por…"
+                        placeholder="Describe la resolución de la incidencia"
                         value={form.data.resultado}
                         onChange={(event) => form.setData('resultado', event.target.value)}
                     />
                     <InputError message={form.errors.resultado} />
                 </div>
             )}
-            <p className="text-muted-foreground text-sm">
-                El seguimiento y los oficios son visibles para el pasante. El cierre registra la resolución de Enseñanza.
-            </p>
+            <p className="text-muted-foreground text-sm">El seguimiento es visible para el pasante. El cierre registra la resolución de Enseñanza.</p>
             <InputError message={form.errors.revision} />
             <Button disabled={form.processing}>{form.processing ? 'Guardando…' : 'Guardar seguimiento'}</Button>
         </form>

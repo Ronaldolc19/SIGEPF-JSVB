@@ -35,6 +35,9 @@ class SaveCatalogoRequest extends FormRequest
             }
             if ($field['unique'] ?? false) {
                 $unique = Rule::unique($catalogo, $column);
+                if (isset($field['unique_scope'])) {
+                    $unique->where($field['unique_scope'], $this->input($field['unique_scope']));
+                }
                 if ($record) {
                     $unique->ignore($record->{$definition['key']}, $definition['key']);
                 }

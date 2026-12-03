@@ -18,7 +18,9 @@ export function CatalogReference({
     municipio,
     disabled = false,
     onOption,
+    optionsRoute = 'catalogos.options',
 }: {
+    optionsRoute?: string;
     catalogo: string;
     id: string;
     label: string;
@@ -46,7 +48,7 @@ export function CatalogReference({
         setError(false);
         const timer = setTimeout(async () => {
             try {
-                const url = new URL(route('catalogos.options', catalogo));
+                const url = new URL(route(optionsRoute, catalogo));
                 url.searchParams.set('buscar', search);
                 if (value) url.searchParams.set('selected', value);
                 if (municipio) url.searchParams.set('id_municipio', municipio);
@@ -64,7 +66,7 @@ export function CatalogReference({
             clearTimeout(timer);
             controller.abort();
         };
-    }, [catalogo, search, value, municipio, disabled]);
+    }, [catalogo, search, value, municipio, disabled, optionsRoute]);
     return (
         <div className="space-y-2">
             <label htmlFor={id} className="text-sm font-medium">

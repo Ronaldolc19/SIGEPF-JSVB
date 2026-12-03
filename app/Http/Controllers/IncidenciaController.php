@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\ArchivoPrivado;
 use App\Models\PersonalFormacion;
 use App\Models\User;
 use App\Promociones;
@@ -71,7 +72,6 @@ class IncidenciaController extends Controller
 
         return Inertia::render('incidencias', [
             'incidencias' => $query->select('incidencias.id_incidencia', 'incidencias.fecha_hecho', 'incidencias.fecha_fin', 'incidencias.estado', 'p.nombre', 'p.ap', 'p.am', 't.nombre as tipo')
-                ->selectSub(DB::table('adjuntos_incidencias')->selectRaw('COUNT(*)')->whereColumn('id_incidencia', 'incidencias.id_incidencia')->where('clase', 'oficio'), 'oficios')
                 ->orderByDesc('incidencias.id_incidencia')->paginate(15)->withQueryString(),
             'filters' => $filters, 'estados' => self::STATES, 'canCreate' => $request->user()->can('incidencias.registrar'),
         ]);
@@ -169,13 +169,19 @@ class IncidenciaController extends Controller
         $staff = $request->user()->can('incidencias.editar') && $this->people($request->user(), true)->whereKey($item->id_personal)->exists();
         $type = DB::table('tipos_incidencias')->where('id_tipo_incidencia', $item->id_tipo_incidencia)->value('nombre');
         $unit = DB::table('adscripciones_personal as a')->join('unidades_medicas as u', 'u.id_unidad', '=', 'a.id_unidad')->where('a.id_adscripcion', $item->id_adscripcion)->value('u.nom_unidad');
-        $files = DB::table('adjuntos_incidencias')->where('id_incidencia', $id_incidencia)->select('id_adjunto', 'clase', 'asunto', 'numero_oficio', 'fecha_oficio', 'nombre_archivo', 'created_at')->orderByDesc('id_adjunto')->get();
+        $files = DB::table('adjuntos_incidencias')->where('id_incidencia', $id_incidencia)->where('clase', 'evidencia')->select('id_adjunto', 'clase', 'asunto', 'numero_oficio', 'fecha_oficio', 'nombre_archivo', 'created_at')->orderByDesc('id_adjunto')->get();
         $proofs = $staff ? DB::table('archivos_expediente as a')->join('documentos_expediente as d', 'd.id_documento_expediente', '=', 'a.id_documento_expediente')
             ->where('d.id_personal', $item->id_personal)->whereNull('a.deleted_at')->whereIn('d.id_tipo_expediente', [4, 9, 10])
             ->select('a.id_archivo_expediente', 'a.nombre_archivo')->orderByDesc('a.id_archivo_expediente')->get() : [];
+        $related = DB::table('correspondencia as c')->where('c.id_incidencia', $id_incidencia)->whereNull('c.deleted_at');
+        if (! $request->user()->hasRole('administrador')) {
+            $related->whereNotNull('c.publicado_at')->where('c.estado', '!=', 'Borrador')
+                ->whereExists(fn (Builder $q): Builder => $q->selectRaw('1')->from('destinatarios_correspondencia as d')->join('personal_formacion as pf', 'pf.id_personal', '=', 'd.id_personal')->whereColumn('d.id_correspondencia', 'c.id_correspondencia')->where('pf.id_persona', $request->user()->hasRole('pasante') ? ($request->user()->id_persona ?? 0) : 0)->whereNull('pf.deleted_at'));
+        }
         unset($item->evidencia);
 
         return Inertia::render('incidencia', [
+            'correspondencia' => $request->user()->can('correspondencia.ver') ? $related->get(['c.id_correspondencia', 'c.numero_oficio', 'c.asunto', 'c.estado']) : [],
             'incidencia' => $item, 'personal' => $person, 'tipo' => $type, 'unidad' => $unit, 'archivos' => $files, 'expedienteArchivos' => $proofs,
             'historial' => DB::table('seguimientos_incidencias as s')->join('users as u', 'u.id', '=', 's.user_id')->where('s.id_incidencia', $id_incidencia)
                 ->select('s.id_seguimiento', 's.nota', 's.estado_anterior', 's.estado_nuevo', 's.created_at', 'u.name as autor')->orderByDesc('s.id_seguimiento')->get(),
@@ -188,6 +194,11 @@ class IncidenciaController extends Controller
         $item = $this->incidents($request->user(), true)->where('id_incidencia', $id_incidencia)->first();
         abort_unless($item, 404);
         abort_unless($item->estado === 'Registrada', 403);
+        $related = DB::table('correspondencia as c')->where('c.id_incidencia', $id_incidencia)->whereNull('c.deleted_at');
+        if (! $request->user()->hasRole('administrador')) {
+            $related->whereNotNull('c.publicado_at')->where('c.estado', '!=', 'Borrador')
+                ->whereExists(fn (Builder $q): Builder => $q->selectRaw('1')->from('destinatarios_correspondencia as d')->join('personal_formacion as pf', 'pf.id_personal', '=', 'd.id_personal')->whereColumn('d.id_correspondencia', 'c.id_correspondencia')->where('pf.id_persona', $request->user()->hasRole('pasante') ? ($request->user()->id_persona ?? 0) : 0)->whereNull('pf.deleted_at'));
+        }
         unset($item->evidencia);
 
         return Inertia::render('incidencia-form', ['initial' => $item, 'incidenciaId' => $id_incidencia,
@@ -249,24 +260,23 @@ class IncidenciaController extends Controller
         $item = $this->incidents($request->user(), true)->where('id_incidencia', $id_incidencia)->first();
         abort_unless($item, 404);
         $data = $request->validate([
-            'clase' => ['required', Rule::in(['evidencia', 'oficio'])], 'asunto' => ['required', 'string', 'max:255'],
-            'numero_oficio' => ['nullable', 'required_if:clase,oficio', 'string', 'max:100'], 'fecha_oficio' => ['nullable', 'required_if:clase,oficio', 'date_format:Y-m-d'],
-            'archivo' => ['required', 'file', $request->input('clase') === 'oficio' ? 'mimes:pdf' : 'mimes:pdf,jpg,jpeg,png', $request->input('clase') === 'oficio' ? 'extensions:pdf' : 'extensions:pdf,jpg,jpeg,png', 'max:10240'],
-        ], ['archivo.max' => 'El archivo no debe superar 10 MB.', 'archivo.mimes' => 'Los oficios deben ser PDF; las evidencias pueden ser PDF, JPG o PNG.']);
-        abort_if($data['clase'] === 'oficio' && ! $request->user()->hasRole('administrador'), 403);
+            'clase' => ['required', Rule::in(['evidencia'])], 'asunto' => ['required', 'string', 'max:255'],
+            'numero_oficio' => ['prohibited'], 'fecha_oficio' => ['prohibited'],
+            'archivo' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'extensions:pdf,jpg,jpeg,png', 'max:10240'],
+        ], ['clase.in' => 'Los oficios se registran exclusivamente en Correspondencia.', 'archivo.max' => 'El archivo no debe superar 10 MB.']);
         $file = $request->file('archivo');
         $path = $file->store((string) $id_incidencia, 'incidencias');
         try {
             DB::transaction(function () use ($request, $id_incidencia, $data, $file, $path): void {
                 $item = $this->incidents($request->user(), true)->where('id_incidencia', $id_incidencia)->lockForUpdate()->first();
                 abort_unless($item, 404);
-                if ($item->estado === 'Cerrada' && $data['clase'] !== 'oficio') {
+                if ($item->estado === 'Cerrada') {
                     throw ValidationException::withMessages(['archivo' => 'Reabre la incidencia antes de agregar evidencia.']);
                 }
                 DB::table('adjuntos_incidencias')->insert(['id_incidencia' => $id_incidencia, 'user_id' => $request->user()->id, 'clase' => $data['clase'],
-                    'asunto' => $data['asunto'], 'numero_oficio' => $data['clase'] === 'oficio' ? $data['numero_oficio'] : null, 'fecha_oficio' => $data['clase'] === 'oficio' ? $data['fecha_oficio'] : null,
+                    'asunto' => $data['asunto'], 'numero_oficio' => null, 'fecha_oficio' => null,
                     'nombre_archivo' => mb_substr(basename(str_replace('\\', '/', $file->getClientOriginalName())), 0, 255), 'ruta_archivo' => $path, 'created_at' => now(), 'updated_at' => now()]);
-                $this->history($id_incidencia, $request->user(), $item->estado, $item->estado, ($data['clase'] === 'oficio' ? 'Oficio disponible para el pasante: ' : 'Evidencia adjunta: ').$data['asunto']);
+                $this->history($id_incidencia, $request->user(), $item->estado, $item->estado, 'Evidencia adjunta: '.$data['asunto']);
                 DB::table('incidencias')->where('id_incidencia', $id_incidencia)->update(['revision' => $item->revision + 1, 'updated_at' => now()]);
             });
         } catch (Throwable $error) {
@@ -274,7 +284,7 @@ class IncidenciaController extends Controller
             throw $error;
         }
 
-        return to_route('incidencias.show', $id_incidencia)->with('status', $data['clase'] === 'oficio' ? 'Oficio enviado a la cuenta del pasante, dentro de esta incidencia.' : 'Evidencia adjuntada.');
+        return to_route('incidencias.show', $id_incidencia)->with('status', 'Evidencia adjuntada.');
     }
 
     public function linkEvidence(Request $request, int $id_incidencia): RedirectResponse
@@ -304,7 +314,7 @@ class IncidenciaController extends Controller
     public function download(Request $request, int $id_incidencia, int $id_adjunto): StreamedResponse
     {
         abort_unless($this->incidents($request->user())->where('id_incidencia', $id_incidencia)->exists(), 404);
-        $file = DB::table('adjuntos_incidencias')->where('id_incidencia', $id_incidencia)->where('id_adjunto', $id_adjunto)->first();
+        $file = DB::table('adjuntos_incidencias')->where('id_incidencia', $id_incidencia)->where('id_adjunto', $id_adjunto)->where('clase', 'evidencia')->first();
         abort_unless($file, 404);
         $disk = 'incidencias';
         $path = $file->ruta_archivo;
@@ -314,6 +324,6 @@ class IncidenciaController extends Controller
         }
         abort_unless($path && Storage::disk($disk)->exists($path), 404);
 
-        return Storage::disk($disk)->download($path, $file->nombre_archivo, ['Content-Type' => 'application/octet-stream', 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store']);
+        return ArchivoPrivado::response($request, $disk, $path, $file->nombre_archivo);
     }
 }

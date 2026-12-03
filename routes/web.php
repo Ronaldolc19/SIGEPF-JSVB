@@ -11,7 +11,9 @@ use App\Http\Controllers\ExpedienteController;
 use App\Http\Controllers\IncidenciaController;
 use App\Http\Controllers\MaterialConsultaController;
 use App\Http\Controllers\PersonaController;
+use App\Http\Controllers\PersonalDatasetController;
 use App\Http\Controllers\PersonalFormacionController;
+use App\Http\Controllers\PrealtaPersonalController;
 use App\Http\Controllers\ProductividadController;
 use App\Http\Controllers\ProgramacionProductividadController;
 use App\Http\Controllers\PromocionController;
@@ -31,6 +33,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('academico', [AcademicoController::class, 'store'])->middleware('can:academico.registrar')->name('academico.store');
         Route::get('academico/{id_documento}', [AcademicoController::class, 'show'])->whereNumber('id_documento')->name('academico.show');
         Route::get('academico/{id_documento}/archivo', [AcademicoController::class, 'download'])->whereNumber('id_documento')->name('academico.download');
+        Route::post('academico/{id_documento}/comentarios', [AcademicoController::class, 'comment'])->whereNumber('id_documento')->middleware(['can:academico.revisar', 'throttle:30,1'])->name('academico.comment');
         Route::post('academico/{id_documento}/revision', [AcademicoController::class, 'review'])->whereNumber('id_documento')->middleware('can:academico.revisar')->name('academico.review');
     });
     Route::middleware('can:correspondencia.ver')->prefix('correspondencia')->name('correspondencia.')->group(function () {
@@ -42,6 +45,7 @@ Route::middleware(['auth'])->group(function () {
             Route::put('{id_correspondencia}', [CorrespondenciaController::class, 'save'])->whereNumber('id_correspondencia')->middleware('can:correspondencia.editar')->name('update');
             Route::post('{id_correspondencia}/publicar', [CorrespondenciaController::class, 'publish'])->whereNumber('id_correspondencia')->middleware('can:correspondencia.editar')->name('publish');
             Route::post('{id_correspondencia}/seguimiento', [CorrespondenciaController::class, 'transition'])->whereNumber('id_correspondencia')->middleware('can:correspondencia.editar')->name('transition');
+            Route::post('{id_correspondencia}/solicitar-respuesta', [CorrespondenciaController::class, 'requestResponse'])->whereNumber('id_correspondencia')->middleware('can:correspondencia.editar')->name('requestResponse');
             Route::post('{id_correspondencia}/respuestas/{id_respuesta}/revision', [CorrespondenciaController::class, 'review'])->whereNumber(['id_correspondencia', 'id_respuesta'])->middleware('can:correspondencia.editar')->name('review');
             Route::delete('{id_correspondencia}', [CorrespondenciaController::class, 'destroy'])->whereNumber('id_correspondencia')->middleware('can:correspondencia.eliminar')->name('destroy');
         });
@@ -56,6 +60,7 @@ Route::middleware(['auth'])->group(function () {
             Route::get('productividad/programacion', [ProgramacionProductividadController::class, 'index'])->name('productividad.programacion.index');
             Route::get('productividad/programacion/crear', [ProgramacionProductividadController::class, 'form'])->name('productividad.programacion.create');
             Route::post('productividad/programacion', [ProgramacionProductividadController::class, 'save'])->name('productividad.programacion.store');
+            Route::post('productividad/programacion/lote', [ProgramacionProductividadController::class, 'batch'])->name('productividad.programacion.batch');
             Route::get('productividad/programacion/{id_programacion}/editar', [ProgramacionProductividadController::class, 'form'])->whereNumber('id_programacion')->name('productividad.programacion.edit');
             Route::put('productividad/programacion/{id_programacion}', [ProgramacionProductividadController::class, 'save'])->whereNumber('id_programacion')->name('productividad.programacion.update');
             Route::post('productividad/programacion/{id_programacion}/estado', [ProgramacionProductividadController::class, 'toggle'])->whereNumber('id_programacion')->name('productividad.programacion.toggle');
@@ -63,6 +68,7 @@ Route::middleware(['auth'])->group(function () {
         });
         Route::get('productividad/personal/{id_personal}/resumen', [ProductividadController::class, 'report'])->whereNumber('id_personal')->name('productividad.report');
         Route::get('productividad', [ProductividadController::class, 'index'])->name('productividad.index');
+        Route::get('productividad/{id_productividad}/evidencia', [ProductividadController::class, 'evidence'])->whereNumber('id_productividad')->name('productividad.evidence');
         Route::get('productividad/crear', [ProductividadController::class, 'form'])->middleware('can:productividad.registrar')->name('productividad.create');
         Route::post('productividad', [ProductividadController::class, 'save'])->middleware('can:productividad.registrar')->name('productividad.store');
         Route::get('productividad/{id_productividad}/editar', [ProductividadController::class, 'form'])->whereNumber('id_productividad')->middleware('can:productividad.editar')->name('productividad.edit');
@@ -104,6 +110,10 @@ Route::middleware(['auth'])->group(function () {
     });
     Route::get('personal', [PersonalFormacionController::class, 'index'])->name('personal.index');
     Route::get('personal/{id_personal}', [PersonalFormacionController::class, 'show'])->whereNumber('id_personal')->name('personal.show');
+    Route::get('mi-registro', [PrealtaPersonalController::class, 'create'])->name('mi-registro.create');
+    Route::post('mi-registro', [PrealtaPersonalController::class, 'store'])->middleware('throttle:10,1')->name('mi-registro.store');
+    Route::get('mi-registro/catalogos/{catalogo}', [PrealtaPersonalController::class, 'options'])->name('mi-registro.options');
+    Route::get('mi-registro/unidades/{id_unidad}', [PrealtaPersonalController::class, 'unidad'])->whereNumber('id_unidad')->name('mi-registro.unidad');
     Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');
     foreach (array_keys(config('access.roles')) as $role) {
         Route::get($role.'/inicio', [DashboardController::class, $role])
@@ -116,6 +126,13 @@ Route::middleware(['auth'])->group(function () {
         Route::get('promociones/{id_promocion}', [PromocionController::class, 'show'])->whereNumber('id_promocion')->middleware('can:personal.ver')->name('promociones.show');
         Route::get('promociones/{id_promocion}/editar', [PromocionController::class, 'edit'])->whereNumber('id_promocion')->middleware('can:personal.editar')->name('promociones.edit');
         Route::put('promociones/{id_promocion}', [PromocionController::class, 'update'])->whereNumber('id_promocion')->middleware('can:personal.editar')->name('promociones.update');
+        Route::middleware(['can:personal.crear', 'can:acceso.editar'])->group(function () {
+            Route::post('personal/dataset/acceso/{user}', [PrealtaPersonalController::class, 'access'])->middleware('throttle:10,1')->name('personal.dataset.access');
+            Route::get('personal/dataset', [PersonalDatasetController::class, 'index'])->name('personal.dataset');
+            Route::get('personal/dataset/plantilla', [PersonalDatasetController::class, 'template'])->name('personal.dataset.template');
+            Route::post('personal/dataset/validar', [PersonalDatasetController::class, 'preview'])->middleware('throttle:10,1')->name('personal.dataset.preview');
+            Route::post('personal/dataset/confirmar', [PersonalDatasetController::class, 'confirm'])->middleware('throttle:10,1')->name('personal.dataset.confirm');
+        });
         Route::get('personal/registrar', [RegistroPersonalController::class, 'create'])->middleware('can:personal.crear')->name('personal.create');
         Route::post('personal', [RegistroPersonalController::class, 'store'])->middleware('can:personal.crear')->name('personal.store');
         Route::get('personal/{id_personal}/registro', [RegistroPersonalController::class, 'edit'])->whereNumber('id_personal')->middleware('can:personal.editar')->name('personal.registro.edit');

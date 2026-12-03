@@ -1,3 +1,4 @@
+import FileActions from '@/components/file-actions';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -16,6 +17,7 @@ type Registro = {
     estado: string;
     observaciones: string | null;
     revision: number;
+    tiene_evidencia: boolean;
     canEdit: boolean;
     canDelete: boolean;
     canReview: boolean;
@@ -60,6 +62,7 @@ function Activity({ item }: { item: Registro }) {
                 </p>
             )}
             <div className="flex flex-wrap gap-3">
+                {item.tiene_evidencia && <FileActions href={route('productividad.evidence', item.id_productividad)} name="Evidencia" />}
                 {item.canEdit && (
                     <Button variant="outline" asChild>
                         <Link href={route('productividad.edit', item.id_productividad)}>Editar actividad</Link>

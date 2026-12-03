@@ -29,6 +29,9 @@ return [
     */
 
     'disks' => [
+        'productividad' => [
+            'driver' => 'local', 'root' => storage_path('app/private/productividad'), 'visibility' => 'private', 'throw' => true,
+        ],
         'academico' => [
             'driver' => 'local', 'root' => storage_path('app/private/academico'), 'visibility' => 'private', 'throw' => true,
         ],

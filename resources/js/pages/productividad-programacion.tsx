@@ -26,15 +26,13 @@ function Activity({ item }: { item: Programacion }) {
                 {item.promocion} · {item.carrera}
             </p>
             <h2 className="text-lg font-semibold">{item.actividad}</h2>
-            <p>{item.unidad}</p>
-            <p className="text-sm">
-                {item.categoria} · Se contabilizan: {item.unidad_medida}
-            </p>
+            <p>{item.unidad ?? 'Disponible para la carrera en todas las unidades'}</p>
+            <p className="text-sm">{item.categoria}</p>
             <p className="text-sm">
                 Periodo de la meta: {item.fecha_inicio} — {item.fecha_fin}
             </p>
             <p>
-                Meta de la unidad: <strong>{item.meta_unidad ?? 'Sin definir'}</strong>
+                Meta de la programación: <strong>{item.meta_unidad ?? 'Sin definir'}</strong>
             </p>
             <p className="text-muted-foreground text-sm">
                 {item.activa ? 'Habilitada para captura' : 'Desactivada'} · {item.capturas} capturas históricas
@@ -57,7 +55,9 @@ function Activity({ item }: { item: Programacion }) {
 }
 export default function Programacion({
     programaciones,
+    success,
 }: {
+    success?: string;
     programaciones: { data: Programacion[]; prev_page_url: string | null; next_page_url: string | null };
 }) {
     return (
@@ -73,17 +73,21 @@ export default function Programacion({
                     <div>
                         <h1 className="text-2xl font-semibold">Actividades y metas por promoción</h1>
                         <p className="text-muted-foreground mt-2">
-                            Define qué se captura en cada carrera y unidad. Usa el calendario del encabezado para cambiar de promoción.
+                            Define qué se captura en cada carrera. Usa el calendario del encabezado para cambiar de promoción.
                         </p>
                     </div>
                     <Button asChild>
-                        <Link href={route('productividad.programacion.create')}>Programar actividad</Link>
+                        <Link href={route('productividad.programacion.create')}>Programar actividades por carrera</Link>
                     </Button>
                 </header>
+                {success && (
+                    <p role="status" className="bg-muted rounded-lg p-4">
+                        {success}
+                    </p>
+                )}
                 <div className="flex flex-wrap gap-4 text-sm">
                     <Link href={route('catalogos.show', 'tipos_consultas')}>Catálogo de actividades</Link>
                     <Link href={route('catalogos.show', 'categorias_productividad')}>Categorías</Link>
-                    <Link href={route('catalogos.show', 'unidades_medida_productividad')}>Unidades de medida</Link>
                 </div>
                 {!programaciones.data.length && (
                     <p role="status" className="rounded-xl border p-6">

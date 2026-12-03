@@ -7,7 +7,9 @@ use App\Models\Rol;
 use App\Models\User;
 use Database\Seeders\AccessSeeder;
 use Database\Seeders\ProductividadAccessSeeder;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 
 beforeEach(function () {
@@ -21,6 +23,27 @@ beforeEach(function () {
     $this->admin->roles()->attach(Rol::where('codigo', 'administrador')->first());
     $this->activity = DB::table('tipos_consultas')->insertGetId(['nombre' => 'Sesión educativa']);
     $this->payload = ['id_personal' => $this->person->id_personal, 'id_tipo_consulta' => $this->activity, 'fecha_actividad' => '2026-11-10', 'num_actividades' => 5, 'descripcion' => 'Actividad grupal'];
+});
+
+test('evidence is stored privately and can only be downloaded by authorized users', function () {
+    Storage::fake('productividad');
+    $file = UploadedFile::fake()->create('evidencia.pdf', 20, 'application/pdf');
+    $this->actingAs($this->trainee)->post(route('productividad.store'), $this->payload + ['archivo' => $file])->assertSessionHasNoErrors();
+    $record = DB::table('productividad')->first();
+    Storage::disk('productividad')->assertExists($record->evidencia);
+    $this->get(route('productividad.evidence', $record->id_productividad))->assertOk()->assertDownload();
+    $this->get(route('productividad.index'))->assertInertia(fn (Assert $page) => $page->where('registros.data.0.tiene_evidencia', true)->missing('registros.data.0.evidencia'));
+    $this->actingAs($this->admin)->get(route('productividad.evidence', $record->id_productividad))->assertOk();
+    $other = User::factory()->create(['id_persona' => PersonalFormacion::factory()->create()->id_persona]);
+    $other->roles()->attach(Rol::where('codigo', 'pasante')->first());
+    $this->actingAs($other)->get(route('productividad.evidence', $record->id_productividad))->assertNotFound();
+    $this->actingAs($this->trainee)->put(route('productividad.update', $record->id_productividad), $this->payload + ['revision' => 0, 'archivo' => UploadedFile::fake()->create('nuevo.pdf', 20, 'application/pdf')])->assertSessionHasNoErrors();
+    Storage::disk('productividad')->assertMissing($record->evidencia);
+    $newPath = DB::table('productividad')->value('evidencia');
+    $this->put(route('productividad.update', $record->id_productividad), $this->payload + ['revision' => 0, 'archivo' => $file])->assertSessionHasErrors('revision');
+    Storage::disk('productividad')->assertExists($newPath);
+    expect(Storage::disk('productividad')->allFiles())->toHaveCount(1);
+    $this->post(route('productividad.store'), $this->payload + ['archivo' => UploadedFile::fake()->create('script.html', 1, 'text/html')])->assertSessionHasErrors('archivo');
 });
 
 test('trainee records an activity and receives a monday to sunday summary', function () {

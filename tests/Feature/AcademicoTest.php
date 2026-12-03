@@ -35,6 +35,66 @@ function academicDelivery(object $test): int
     return DB::table('documentos_investigacion')->max('id_documento');
 }
 
+test('page comments are visible to the owner and remain attached to the reviewed version', function () {
+    $id = academicDelivery($this);
+    $comment = ['pagina' => 3, 'apartado' => 'Objetivos', 'valoracion' => 'Requiere corrección',
+        'fragmento' => 'Objetivo general', 'comentario' => 'Precisar el alcance y la población.', 'revision' => 0];
+    $this->actingAs($this->admin)->post(route('academico.comment', $id), $comment)->assertSessionHasNoErrors();
+    $this->assertDatabaseHas('comentarios_academicos', ['id_documento' => $id, 'user_id' => $this->admin->id, 'pagina' => 3, 'apartado' => 'Objetivos']);
+    $this->assertDatabaseHas('documentos_investigacion', ['id_documento' => $id, 'estado' => 'Pendiente de revisión', 'revision' => 1]);
+    $this->actingAs($this->student)->get(route('academico.show', $id))->assertInertia(fn (Assert $p) => $p
+        ->has('comentarios', 1)->where('comentarios.0.comentario', $comment['comentario'])
+        ->where('comentarios.0.revisor', $this->admin->name)->where('comentarios.0.pagina', 3));
+    $this->get(route('academico.download', ['id_documento' => $id, 'visualizar' => 1]))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+    $this->actingAs($this->admin)->post(route('academico.review', $id), ['estado' => 'Por corregir', 'observacion' => 'Atender los comentarios.', 'revision' => 1])->assertSessionHasNoErrors();
+    $this->actingAs($this->student)->post(route('academico.store'), $this->payload + ['id_documento_anterior' => $id, 'revision' => 2, 'archivo' => academicPdf()])->assertSessionHasNoErrors();
+    $next = DB::table('documentos_investigacion')->max('id_documento');
+    $this->get(route('academico.show', $next))->assertInertia(fn (Assert $p) => $p
+        ->has('versiones', 2)->has('comentarios', 1)->where('comentarios.0.id_documento', $id)->where('documento.id_documento', $next));
+    $this->actingAs($this->admin)->post(route('academico.comment', $id), [...$comment, 'revision' => 2])->assertSessionHasErrors('revision');
+    $this->assertDatabaseCount('comentarios_academicos', 1);
+});
+
+test('comments enforce review permissions current assignment and prohibit self review', function () {
+    $id = academicDelivery($this);
+    $payload = ['apartado' => 'Resultados', 'valoracion' => 'Sugerencia', 'comentario' => 'Explicar las limitaciones.', 'revision' => 0];
+    $this->post(route('academico.comment', $id), $payload)->assertForbidden();
+    $advisor = Asesor::factory()->create();
+    $account = User::factory()->hasAttached(Rol::where('codigo', 'asesor')->first(), [], 'roles')->create(['id_persona' => $advisor->id_persona]);
+    $this->actingAs($account)->post(route('academico.comment', $id), $payload)->assertNotFound();
+    $assignment = AsignacionAsesor::factory()->create(['id_personal' => $this->personal->id_personal, 'id_asesor' => $advisor->id_asesor]);
+    $this->post(route('academico.comment', $id), $payload)->assertSessionHasNoErrors();
+    $assignment->update(['fecha_fin' => today()->subDay()->toDateString()]);
+    $this->post(route('academico.comment', $id), [...$payload, 'revision' => 1])->assertNotFound();
+    $other = User::factory()->hasAttached(Rol::where('codigo', 'pasante')->first(), [], 'roles')->create();
+    $this->actingAs($other)->get(route('academico.show', $id))->assertNotFound();
+    $this->student->roles()->attach(Rol::where('codigo', 'administrador')->first());
+    $this->actingAs($this->student)->post(route('academico.comment', $id), [...$payload, 'revision' => 1])->assertForbidden();
+    $this->assertDatabaseCount('comentarios_academicos', 1);
+    $this->post(route('logout'));
+    $this->post(route('academico.comment', $id), $payload)->assertRedirect(route('login'));
+});
+
+test('invalid stale and completed reviews cannot accept new comments', function () {
+    $id = academicDelivery($this);
+    $this->actingAs($this->admin);
+    $payload = ['apartado' => 'Conclusiones', 'valoracion' => 'Cumple', 'comentario' => 'Las conclusiones corresponden a los resultados.', 'revision' => 0];
+    $this->post(route('academico.comment', $id), [])->assertSessionHasErrors(['apartado', 'valoracion', 'comentario', 'revision']);
+    foreach ([0, -1, 10001, 'texto'] as $page) {
+        $this->post(route('academico.comment', $id), [...$payload, 'pagina' => $page])->assertSessionHasErrors('pagina');
+    }
+    $this->post(route('academico.comment', $id), [...$payload, 'valoracion' => 'Aprobado'])->assertSessionHasErrors('valoracion');
+    $this->post(route('academico.comment', $id), [...$payload, 'comentario' => str_repeat('x', 3001), 'fragmento' => str_repeat('x', 1001), 'apartado' => str_repeat('x', 151)])
+        ->assertSessionHasErrors(['comentario', 'fragmento', 'apartado']);
+    $this->assertDatabaseCount('comentarios_academicos', 0);
+    $this->post(route('academico.comment', $id), $payload)->assertSessionHasNoErrors();
+    $this->post(route('academico.comment', $id), $payload)->assertSessionHasErrors('revision');
+    $this->post(route('academico.review', $id), ['estado' => 'Aprobado', 'observacion' => 'Revisado', 'revision' => 0])->assertSessionHasErrors('revision');
+    $this->post(route('academico.review', $id), ['estado' => 'Aprobado', 'observacion' => 'Revisado', 'revision' => 1])->assertSessionHasNoErrors();
+    $this->post(route('academico.comment', $id), [...$payload, 'revision' => 2])->assertSessionHasErrors('revision');
+    $this->assertDatabaseCount('comentarios_academicos', 1);
+});
+
 test('trainee delivers private pdf and the administrator sees the latest submission', function () {
     $this->actingAs($this->student)->get(route('academico.create'))->assertOk()->assertInertia(fn (Assert $page) => $page->component('academico-form')->has('personal', 1)->has('tipos', 1));
     $id = academicDelivery($this);

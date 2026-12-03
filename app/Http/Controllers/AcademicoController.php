@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\ArchivoPrivado;
 use App\Models\AsignacionAsesor;
 use App\Models\PersonalFormacion;
 use App\Models\User;
@@ -172,6 +173,9 @@ class AcademicoController extends Controller
             'observaciones' => DB::table('observaciones_documentos as o')->join('users as u', 'u.id', '=', 'o.user_id')->whereIn('o.id_documento', array_keys($versions))->whereNull('o.deleted_at')
                 ->orderByDesc('o.id_revision_doc')->get(['o.id_revision_doc', 'o.id_documento', 'o.observacion', 'o.estado', 'o.fecha_observacion', 'u.name as revisor']),
             'canReview' => $canReview,
+            'comentarios' => DB::table('comentarios_academicos as c')->join('users as u', 'u.id', '=', 'c.user_id')
+                ->whereIn('c.id_documento', array_keys($versions))->orderBy('c.pagina')->orderBy('c.id_comentario')
+                ->get(['c.id_comentario', 'c.id_documento', 'c.pagina', 'c.apartado', 'c.valoracion', 'c.fragmento', 'c.comentario', 'c.created_at', 'u.name as revisor']),
             'canUpload' => $request->user()->hasRole('pasante') && $request->user()->can('academico.registrar') && $person->id_persona === $request->user()->id_persona && $person->estado === 'En formacion' && $latest->estado === 'Por corregir',
             'status' => $request->session()->get('status'),
         ]);
@@ -199,11 +203,45 @@ class AcademicoController extends Controller
         return back()->with('status', 'Revisión registrada. Se conserva en el historial de esta versión.');
     }
 
+    public function comment(Request $request, int $id_documento): RedirectResponse
+    {
+        $data = $request->validate([
+            'pagina' => ['nullable', 'integer', 'between:1,10000'],
+            'apartado' => ['required', 'string', 'max:150'],
+            'valoracion' => ['required', Rule::in(['Requiere corrección', 'Sugerencia', 'Cumple'])],
+            'fragmento' => ['nullable', 'string', 'max:1000'],
+            'comentario' => ['required', 'string', 'max:3000'],
+            'revision' => ['required', 'integer', 'min:0'],
+        ]);
+        DB::transaction(function () use ($request, $id_documento, $data): void {
+            $document = $this->documents($request->user())->where('d.id_documento', $id_documento)->first();
+            abort_unless($document, 404);
+            $person = $this->people($request->user(), true)->whereKey($document->id_personal)->lockForUpdate()->firstOrFail();
+            abort_if($person->id_persona === $request->user()->id_persona, 403);
+            $document = DB::table('documentos_investigacion')->where('id_documento', $id_documento)->whereNull('deleted_at')->lockForUpdate()->first();
+            abort_unless($document, 404);
+            if ($document->revision !== (int) $data['revision'] || $document->estado !== 'Pendiente de revisión'
+                || DB::table('documentos_investigacion')->where('id_documento_anterior', $id_documento)->exists()) {
+                throw ValidationException::withMessages(['revision' => 'La versión o su revisión cambió. Recarga la página antes de comentar.']);
+            }
+            DB::table('comentarios_academicos')->insert([
+                'id_documento' => $id_documento, 'user_id' => $request->user()->id,
+                'pagina' => $data['pagina'] ?? null, 'apartado' => $data['apartado'], 'valoracion' => $data['valoracion'],
+                'fragmento' => $data['fragmento'] ?? null, 'comentario' => $data['comentario'],
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+            DB::table('documentos_investigacion')->where('id_documento', $id_documento)
+                ->update(['revision' => $document->revision + 1, 'updated_at' => now()]);
+        });
+
+        return back()->with('status', 'Comentario publicado. El pasante ya puede consultarlo junto a esta versión del archivo.');
+    }
+
     public function download(Request $request, int $id_documento): StreamedResponse
     {
         $document = $this->documents($request->user())->where('d.id_documento', $id_documento)->first();
         abort_unless($document && Storage::disk('academico')->exists($document->ruta_archivo), 404);
 
-        return Storage::disk('academico')->download($document->ruta_archivo, $document->nombre_archivo, ['Content-Type' => 'application/pdf', 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store']);
+        return ArchivoPrivado::response($request, 'academico', $document->ruta_archivo, $document->nombre_archivo);
     }
 }

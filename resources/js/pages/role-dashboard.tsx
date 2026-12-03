@@ -62,7 +62,7 @@ export default function RoleDashboard({ role }: { role: 'asesor' | 'pasante' | n
                                                 : module === 'consulta'
                                                   ? 'Portal de consulta'
                                                   : module === 'incidencias'
-                                                    ? 'Incidencias y oficios'
+                                                    ? 'Incidencias'
                                                     : module === 'expedientes'
                                                       ? 'Mi expediente digital'
                                                       : role === 'asesor'
@@ -79,7 +79,7 @@ export default function RoleDashboard({ role }: { role: 'asesor' | 'pasante' | n
                                                 : module === 'consulta'
                                                   ? 'Consulta y descarga guías, formatos y materiales de Enseñanza.'
                                                   : module === 'incidencias'
-                                                    ? 'Consulta el seguimiento de incidencias y los oficios disponibles.'
+                                                    ? 'Consulta tus incidencias, evidencias y seguimiento.'
                                                     : module === 'expedientes'
                                                       ? 'Sube tus documentos y consulta el estado de tus entregas.'
                                                       : 'Consulta las participaciones registradas a las que tienes acceso.'}

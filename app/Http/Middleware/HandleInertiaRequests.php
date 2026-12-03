@@ -6,6 +6,7 @@ use App\Models\PersonalFormacion;
 use App\Promociones;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
@@ -43,6 +44,8 @@ class HandleInertiaRequests extends Middleware
         return array_merge(parent::share($request), [
             ...parent::share($request),
             'name' => config('app.name'),
+            'pendingRegistration' => fn (): bool => $request->user()?->hasRole('pasante')
+                && DB::table('prealtas_personal')->where('user_id', $request->user()->id)->whereNull('completado_at')->exists(),
             'promotionCalendar' => fn (): ?array => Promociones::calendar($request),
             'quote' => ['message' => trim($message), 'author' => trim($author)],
             'auth' => [

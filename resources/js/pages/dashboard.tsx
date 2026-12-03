@@ -1,3 +1,4 @@
+import DashboardReports, { type DashboardReport } from '@/components/dashboard-reports';
 import { EmptyState, PageContainer, PageHeader } from '@/components/page-frame';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -28,7 +29,7 @@ const normalize = (value: string) =>
         .toLowerCase()
         .trim();
 
-export default function Dashboard() {
+export default function Dashboard({ informe }: { informe: DashboardReport }) {
     const { auth } = usePage<SharedData>().props;
     const [query, setQuery] = useState('');
     const modules = adminModules.filter((module) => normalize(`${module.title} ${module.description}`).includes(normalize(query)));
@@ -47,6 +48,7 @@ export default function Dashboard() {
                     eyebrow="Jurisdicción Sanitaria 09 · Valle de Bravo"
                     description={`Hola, ${auth.user.name}. Administra las cuentas, los datos personales y los catálogos del sistema.`}
                 />
+                <DashboardReports key={`${informe.desde}-${informe.hasta}-${informe.promocion}`} report={informe} />
                 <section className="space-y-4" aria-labelledby="quick-actions-title">
                     <h2 id="quick-actions-title" className="text-lg font-semibold">
                         Accesos frecuentes

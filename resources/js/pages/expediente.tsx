@@ -1,3 +1,4 @@
+import FileActions from '@/components/file-actions';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -111,12 +112,7 @@ function DocumentRow({
                 <ul className="space-y-3">
                     {document.archivos.map((file) => (
                         <li key={file.id_archivo_expediente} className="rounded-lg border p-3">
-                            <a
-                                className="text-primary break-all underline"
-                                href={route('expedientes.download', [personal, file.id_archivo_expediente])}
-                            >
-                                Descargar: {file.nombre_archivo}
-                            </a>
+                            <FileActions href={route('expedientes.download', [personal, file.id_archivo_expediente])} name={file.nombre_archivo} />
                             <p className="text-muted-foreground mt-1 text-xs">
                                 {Math.ceil(file.tamano / 1024)} KB · {file.created_at}
                             </p>

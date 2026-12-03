@@ -3,7 +3,19 @@ import { NavUser } from '@/components/nav-user';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarHeader, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar';
 import { type NavItem, type SharedData } from '@/types';
 import { Link, usePage } from '@inertiajs/react';
-import { FolderOpen, LayoutGrid, Settings2, ShieldCheck, Users } from 'lucide-react';
+import {
+    BookOpen,
+    CalendarDays,
+    ChartColumn,
+    ClipboardList,
+    Files,
+    GraduationCap,
+    LayoutGrid,
+    Mail,
+    Settings2,
+    ShieldCheck,
+    UserRound,
+} from 'lucide-react';
 import AppLogo from './app-logo';
 
 export function AppSidebar() {
@@ -16,39 +28,39 @@ export function AppSidebar() {
     const isAdmin = auth.roles.includes('administrador');
     const managementItems: NavItem[] = isAdmin
         ? [
-              { title: 'Promociones', url: route('promociones.index'), icon: Users },
-              { title: 'Personas', url: route('personas.index'), icon: Users },
+              { title: 'Promociones', url: route('promociones.index'), icon: CalendarDays },
+              { title: 'Personas', url: route('personas.index'), icon: UserRound },
               { title: 'Usuarios y permisos', url: route('usuarios.index'), icon: ShieldCheck },
               { title: 'Catálogos', url: route('catalogos.index'), icon: Settings2 },
           ]
         : [];
     if (isAdmin || auth.modulesByRole.pasante?.includes('academico') || auth.modulesByRole.asesor?.includes('academico')) {
-        managementItems.push({ title: 'Repositorio académico', url: route('academico.index'), icon: FolderOpen });
+        managementItems.push({ title: 'Repositorio académico', url: route('academico.index'), icon: BookOpen });
     }
     if (isAdmin || auth.modulesByRole.pasante?.includes('correspondencia')) {
-        managementItems.push({ title: 'Correspondencia institucional', url: route('correspondencia.index'), icon: FolderOpen });
+        managementItems.push({ title: 'Correspondencia institucional', url: route('correspondencia.index'), icon: Mail });
     }
     if (isAdmin || auth.modulesByRole.pasante?.includes('productividad') || auth.modulesByRole.asesor?.includes('productividad')) {
-        managementItems.push({ title: 'Productividad semanal', url: route('productividad.index'), icon: FolderOpen });
+        managementItems.push({ title: 'Productividad semanal', url: route('productividad.index'), icon: ChartColumn });
     }
     if (auth.canViewPersonal)
         managementItems.unshift({
             title: isAdmin ? 'Personal en formación' : 'Mis participaciones y asignaciones',
             url: route('personal.index'),
-            icon: Users,
+            icon: GraduationCap,
         });
     if (isAdmin || auth.modulesByRole.pasante?.includes('expedientes')) {
         managementItems.push({
             title: isAdmin ? 'Expedientes digitales' : 'Mi expediente digital',
             url: route('expedientes.index'),
-            icon: FolderOpen,
+            icon: Files,
         });
     }
     if (isAdmin || auth.modulesByRole.pasante?.includes('incidencias') || auth.modulesByRole.asesor?.includes('incidencias')) {
-        managementItems.push({ title: 'Incidencias y oficios', url: route('incidencias.index'), icon: FolderOpen });
+        managementItems.push({ title: 'Incidencias', url: route('incidencias.index'), icon: ClipboardList });
     }
     if (isAdmin || auth.modulesByRole.pasante?.includes('consulta')) {
-        managementItems.push({ title: 'Portal de consulta', url: route('consulta.index'), icon: FolderOpen });
+        managementItems.push({ title: 'Portal de consulta', url: route('consulta.index'), icon: BookOpen });
     }
     return (
         <Sidebar collapsible="icon" variant="inset">

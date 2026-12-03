@@ -73,7 +73,7 @@ export default function PromocionDetail({
                     {[
                         ['personal.index', 'Personal'],
                         ['expedientes.index', 'Expedientes'],
-                        ['incidencias.index', 'Incidencias y oficios'],
+                        ['incidencias.index', 'Incidencias'],
                     ].map(([name, title]) => (
                         <Button key={name} variant="outline" asChild>
                             <Link href={route(name, { promocion: p.id_promocion })}>{title}</Link>

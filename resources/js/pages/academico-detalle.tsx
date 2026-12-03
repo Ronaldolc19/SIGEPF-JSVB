@@ -1,3 +1,5 @@
+import AcademicReviewViewer, { type AcademicComment } from '@/components/academic-review-viewer';
+import FileActions from '@/components/file-actions';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -28,7 +30,7 @@ function Review({ documento: d }: { documento: Version }) {
         >
             <h2 className="text-lg font-semibold">Revisar versión {d.version}</h2>
             <p className="text-muted-foreground text-sm">
-                Descarga y revisa el archivo antes de registrar tu decisión. El resultado se conservará en el historial.
+                Revisa el archivo y sus comentarios en el visor antes de registrar tu decisión. El resultado se conservará en el historial.
             </p>
             <label className="block">
                 Resultado
@@ -96,6 +98,7 @@ export default function AcademicoDetalle({
     documento: d,
     versiones,
     observaciones,
+    comentarios,
     persona,
     tipo,
     canReview,
@@ -105,6 +108,7 @@ export default function AcademicoDetalle({
     documento: Version;
     versiones: Version[];
     observaciones: Observation[];
+    comentarios: AcademicComment[];
     persona: string;
     tipo: string;
     canReview: boolean;
@@ -119,7 +123,7 @@ export default function AcademicoDetalle({
             ]}
         >
             <Head title={d.titulo ?? d.nombre_archivo} />
-            <div className="mx-auto w-full max-w-4xl space-y-6 p-6">
+            <div className="mx-auto w-full max-w-7xl space-y-6 p-6">
                 <header className="space-y-2">
                     <p className="text-muted-foreground text-sm">
                         {persona} · {tipo}
@@ -134,9 +138,7 @@ export default function AcademicoDetalle({
                         {status}
                     </p>
                 )}
-                <Button asChild>
-                    <a href={route('academico.download', d.id_documento)}>Descargar versión actual</a>
-                </Button>
+                <FileActions href={route('academico.download', d.id_documento)} name="Versión actual" />
                 {d.estado === 'Pendiente de revisión' && !canReview && (
                     <p className="rounded-lg border p-4">Tu entrega está pendiente de revisión. Las observaciones aparecerán en esta página.</p>
                 )}
@@ -145,6 +147,7 @@ export default function AcademicoDetalle({
                         Documento aprobado. Este resultado corresponde al trabajo académico; no constituye la liberación del servicio social.
                     </p>
                 )}
+                <AcademicReviewViewer key={d.id_documento} versions={versiones} comments={comentarios} canReview={canReview} />
                 {canReview && <Review key={`${d.id_documento}-${d.revision}`} documento={d} />}
                 {canUpload && <Correction key={`${d.id_documento}-${d.revision}`} documento={d} />}
                 <section className="space-y-4">
@@ -155,9 +158,7 @@ export default function AcademicoDetalle({
                                 <h3 className="font-semibold">
                                     Versión {v.version} · {v.estado}
                                 </h3>
-                                <a className="underline" href={route('academico.download', v.id_documento)}>
-                                    Descargar PDF
-                                </a>
+                                <FileActions href={route('academico.download', v.id_documento)} name={v.nombre_archivo} />
                             </div>
                             <p className="text-muted-foreground text-sm">
                                 {v.nombre_archivo} · Entregado: {v.created_at}

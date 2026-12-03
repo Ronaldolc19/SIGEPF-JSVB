@@ -8,7 +8,10 @@ return [
     ],
     'categorias_productividad' => [
         'title' => 'Categorías de productividad', 'group' => 'Seguimiento', 'key' => 'id_categoria_productividad', 'label' => 'nombre',
-        'fields' => ['nombre' => ['label' => 'Nombre', 'required' => true, 'max' => 150, 'unique' => true]],
+        'fields' => [
+            'id_carrera' => ['label' => 'Carrera', 'required' => true, 'reference' => 'carreras'],
+            'nombre' => ['label' => 'Nombre', 'required' => true, 'max' => 150, 'unique' => true, 'unique_scope' => 'id_carrera'],
+        ],
         'dependents' => [['programacion_productividad', 'id_categoria_productividad']],
     ],
     'unidades_medida_productividad' => [
@@ -148,7 +151,7 @@ return [
         'fields' => [
             'nombre' => ['label' => 'Nombre', 'required' => true, 'max' => 255],
         ],
-        'dependents' => [['datos_academicos', 'id_carrera'], ['materiales_consultas', 'id_carrera'], ['tipos_consultas', 'id_carrera'], ['programacion_productividad', 'id_carrera']],
+        'dependents' => [['datos_academicos', 'id_carrera'], ['materiales_consultas', 'id_carrera'], ['tipos_consultas', 'id_carrera'], ['programacion_productividad', 'id_carrera'], ['categorias_productividad', 'id_carrera']],
     ],
     'nivel_academico' => [
         'title' => 'Niveles académicos', 'group' => 'Formación académica', 'key' => 'id_nivel_academico', 'label' => 'nombre',

@@ -32,6 +32,7 @@ class SaveCorrespondenciaRequest extends FormRequest
     {
         return [
             'id_tipo_correspondencia' => ['required', 'integer', Rule::exists('tipos_correspondencia', 'id_tipo_correspondencia')->whereNull('deleted_at')],
+            'id_incidencia' => ['nullable', 'integer', Rule::exists('incidencias', 'id_incidencia')->whereNull('deleted_at')],
             'direccion' => ['required', Rule::in(['Recibida', 'Emitida'])],
             'numero_oficio' => ['nullable', 'string', 'max:100'], 'asunto' => ['required', 'string', 'max:255'],
             'remitente' => ['required', 'string', 'max:255'], 'destinatario_externo' => ['nullable', 'string', 'max:255'],

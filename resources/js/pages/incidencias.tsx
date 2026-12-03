@@ -12,7 +12,6 @@ type Item = {
     fecha_hecho: string;
     fecha_fin: string | null;
     estado: string;
-    oficios: number;
 };
 export default function Incidencias({
     incidencias,
@@ -27,13 +26,13 @@ export default function Incidencias({
 }) {
     const form = useForm({ buscar: filters.buscar ?? '', estado: filters.estado ?? '' });
     return (
-        <AppLayout breadcrumbs={[{ title: 'Incidencias y oficios', href: route('incidencias.index') }]}>
-            <Head title="Incidencias y oficios" />
+        <AppLayout breadcrumbs={[{ title: 'Incidencias', href: route('incidencias.index') }]}>
+            <Head title="Incidencias" />
             <div className="mx-auto w-full max-w-6xl space-y-6 p-5 md:p-8">
                 <header className="flex flex-wrap items-center justify-between gap-4">
                     <div>
-                        <h1 className="text-2xl font-semibold">Incidencias y oficios</h1>
-                        <p className="text-muted-foreground mt-2">Consulta el seguimiento y descarga los oficios disponibles en cada incidencia.</p>
+                        <h1 className="text-2xl font-semibold">Incidencias</h1>
+                        <p className="text-muted-foreground mt-2">Consulta los hechos, evidencias y seguimiento durante el servicio del pasante.</p>
                     </div>
                     {canCreate && (
                         <Button asChild>
@@ -85,9 +84,8 @@ export default function Incidencias({
                             <p className="text-muted-foreground text-sm">
                                 {item.fecha_hecho} — {item.fecha_fin ?? item.fecha_hecho}
                             </p>
-                            <p className="text-sm">{item.oficios} oficio(s) disponible(s)</p>
                             <Button variant="outline" asChild>
-                                <Link href={route('incidencias.show', item.id_incidencia)}>Ver seguimiento y oficios</Link>
+                                <Link href={route('incidencias.show', item.id_incidencia)}>Ver seguimiento</Link>
                             </Button>
                         </article>
                     ))}

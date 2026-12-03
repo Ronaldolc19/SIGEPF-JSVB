@@ -6,6 +6,7 @@ import { useState } from 'react';
 
 type Documento = {
     id_correspondencia: number;
+    id_incidencia: number | null;
     id_tipo_correspondencia: number;
     direccion: string;
     numero_oficio: string | null;
@@ -30,7 +31,7 @@ type Props = {
     responsableDefault: number;
     personas: Persona[];
     adscripciones: { id_personal: number; id_unidad: number; nom_unidad: string }[];
-    oficios: { id_adjunto: number; id_personal: number; numero_oficio: string; asunto: string; fecha_oficio: string }[];
+    incidencias: { id_incidencia: number; id_personal: number; fecha_hecho: string; tipo: string; nombre: string; ap: string; am: string }[];
     hoy: string;
 };
 export default function CorrespondenciaForm({
@@ -42,11 +43,12 @@ export default function CorrespondenciaForm({
     responsableDefault,
     personas,
     adscripciones,
-    oficios,
+    incidencias,
     hoy,
 }: Props) {
     const form = useForm({
         id_tipo_correspondencia: String(d?.id_tipo_correspondencia ?? tipos[0]?.id_tipo_correspondencia ?? ''),
+        id_incidencia: String(d?.id_incidencia ?? ''),
         direccion: d?.direccion ?? 'Emitida',
         numero_oficio: d?.numero_oficio ?? '',
         asunto: d?.asunto ?? '',
@@ -200,43 +202,35 @@ export default function CorrespondenciaForm({
                     <legend className="px-2 font-semibold">Documento y anexos</legend>
                     {principal && <p>Actual: {principal.nombre_archivo}. Se conserva si no eliges otro.</p>}
                     <label className="block">
-                        Vincular oficio de incidencias
+                        Incidencia relacionada (opcional)
                         <select
                             className={selectClass}
-                            value={form.data.id_adjunto_incidencia}
+                            value={form.data.id_incidencia}
                             onChange={(e) => {
-                                const o = oficios.find((o) => String(o.id_adjunto) === e.target.value);
+                                const incident = incidencias.find((i) => String(i.id_incidencia) === e.target.value);
                                 form.setData((data) => ({
                                     ...data,
-                                    id_adjunto_incidencia: e.target.value,
-                                    ...(o
-                                        ? {
-                                              archivo: null,
-                                              destinatarios: [o.id_personal],
-                                              destinatario_externo: '',
-                                              direccion: 'Emitida',
-                                              numero_oficio: o.numero_oficio ?? '',
-                                              asunto: o.asunto,
-                                              fecha_documento: o.fecha_oficio,
-                                          }
-                                        : {}),
+                                    id_incidencia: e.target.value,
+                                    destinatarios: incident ? [incident.id_personal] : data.destinatarios,
                                 }));
                             }}
                         >
-                            <option value="">Usar PDF propio</option>
-                            {oficios.map((o) => (
-                                <option key={o.id_adjunto} value={o.id_adjunto}>
-                                    #{o.id_adjunto} · {o.numero_oficio} · {o.asunto}
+                            <option value="">Sin incidencia relacionada</option>
+                            {incidencias.map((i) => (
+                                <option key={i.id_incidencia} value={i.id_incidencia}>
+                                    {[i.ap, i.am, i.nombre].filter(Boolean).join(' ')} - {i.tipo} - {i.fecha_hecho}
                                 </option>
                             ))}
                         </select>
                     </label>
-                    {!form.data.id_adjunto_incidencia && (
-                        <label className="block">
-                            Documento principal PDF
-                            <Input type="file" accept="application/pdf,.pdf" onChange={(e) => form.setData('archivo', e.target.files?.[0] ?? null)} />
-                        </label>
-                    )}
+                    <label className="block">
+                        Documento principal PDF
+                        <Input
+                            type="file"
+                            accept="application/pdf,.pdf"
+                            onChange={(e) => form.setData((data) => ({ ...data, archivo: e.target.files?.[0] ?? null, id_adjunto_incidencia: '' }))}
+                        />
+                    </label>
                     <label className="block">
                         Anexos PDF (hasta 5 por envío)
                         <Input
@@ -247,7 +241,7 @@ export default function CorrespondenciaForm({
                         />
                     </label>
                     <p className="text-muted-foreground text-sm">
-                        Máximo 10 MB por archivo. Un oficio vinculado solo se dirige al pasante de su incidencia.
+                        Máximo 10 MB por archivo. Un oficio relacionado con una incidencia se dirige al pasante correspondiente.
                     </p>
                 </fieldset>
                 <fieldset className="space-y-4 rounded-xl border p-5">
@@ -282,7 +276,7 @@ export default function CorrespondenciaForm({
                     <Button
                         type="button"
                         variant="outline"
-                        disabled={!!form.data.id_adjunto_incidencia}
+                        disabled={!!form.data.id_incidencia || !!form.data.id_adjunto_incidencia}
                         onClick={() =>
                             form.setData('destinatarios', [...new Set([...form.data.destinatarios, ...visibles.map((p) => p.id_personal)])])
                         }
@@ -294,7 +288,7 @@ export default function CorrespondenciaForm({
                             <label key={p.id_personal} className="flex items-center gap-3 rounded-md border p-3">
                                 <input
                                     type="checkbox"
-                                    disabled={!!form.data.id_adjunto_incidencia}
+                                    disabled={!!form.data.id_incidencia || !!form.data.id_adjunto_incidencia}
                                     checked={form.data.destinatarios.includes(p.id_personal)}
                                     onChange={(e) =>
                                         form.setData(

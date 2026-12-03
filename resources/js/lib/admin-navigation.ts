@@ -52,8 +52,8 @@ export const adminModules: AdminModule[] = [
     },
     {
         id: 'incidencias',
-        title: 'Incidencias y oficios',
-        description: 'Registra incidencias, da seguimiento y envía oficios a los pasantes.',
+        title: 'Incidencias',
+        description: 'Registra hechos, evidencias y seguimiento durante el servicio del pasante.',
         icon: FolderOpen,
         group: 'Gestión y seguimiento',
         screens: ['Registro', 'Seguimiento', 'Oficios para pasantes'],

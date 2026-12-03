@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\ArchivoPrivado;
 use App\Http\Requests\SaveCorrespondenciaRequest;
 use App\Models\PersonalFormacion;
 use App\Models\User;
@@ -112,9 +113,8 @@ class CorrespondenciaController extends Controller
             'adscripciones' => DB::table('adscripciones_personal as a')->join('unidades_medicas as u', 'u.id_unidad', '=', 'a.id_unidad')
                 ->whereNull('a.deleted_at')->where('a.fecha_inicio', '<=', today()->toDateString())
                 ->where(fn (Builder $q): Builder => $q->whereNull('a.fecha_fin')->orWhere('a.fecha_fin', '>=', today()->toDateString()))->get(['a.id_personal', 'a.id_unidad', 'u.nom_unidad']),
-            'oficios' => DB::table('adjuntos_incidencias as a')->join('incidencias as i', 'i.id_incidencia', '=', 'a.id_incidencia')
-                ->where('a.clase', 'oficio')->whereNull('i.deleted_at')->whereNotNull('a.ruta_archivo')
-                ->orderByDesc('a.id_adjunto')->get(['a.id_adjunto', 'i.id_personal', 'a.numero_oficio', 'a.asunto', 'a.fecha_oficio']),
+            'incidencias' => DB::table('incidencias as i')->join('personal_formacion as pf', 'pf.id_personal', '=', 'i.id_personal')->join('personas as p', 'p.id_persona', '=', 'pf.id_persona')->join('tipos_incidencias as t', 't.id_tipo_incidencia', '=', 'i.id_tipo_incidencia')
+                ->whereNull('i.deleted_at')->whereNull('pf.deleted_at')->whereNull('p.deleted_at')->orderByDesc('i.fecha_hecho')->get(['i.id_incidencia', 'i.id_personal', 'i.fecha_hecho', 't.nombre as tipo', 'p.nombre', 'p.ap', 'p.am']),
             'hoy' => today()->toDateString(),
         ]);
     }
@@ -167,8 +167,15 @@ class CorrespondenciaController extends Controller
                 if (! $primary && ! $linked && ! $request->hasFile('archivo')) {
                     throw ValidationException::withMessages(['archivo' => 'Adjunta el documento principal en PDF o selecciona un oficio de incidencias.']);
                 }
+                $incidentId = $data['id_incidencia'] ?? ($linked ? DB::table('adjuntos_incidencias')->where('id_adjunto', $linkedId)->value('id_incidencia') : null);
+                if ($incidentId) {
+                    $incident = DB::table('incidencias')->where('id_incidencia', $incidentId)->whereNull('deleted_at')->lockForUpdate()->first();
+                    if (! $incident || $recipients !== [(int) $incident->id_personal] || ($linked && (int) $incidentId !== (int) $linked->id_incidencia)) {
+                        throw ValidationException::withMessages(['id_incidencia' => 'El oficio relacionado debe dirigirse exclusivamente al pasante de la incidencia.']);
+                    }
+                }
                 $values = collect($data)->only(['id_tipo_correspondencia', 'direccion', 'numero_oficio', 'asunto', 'remitente', 'destinatario_externo', 'descripcion', 'fecha_documento', 'fecha_movimiento', 'requiere_respuesta', 'responsable_id'])->all();
-                $values += ['fecha_limite' => $data['requiere_respuesta'] ? ($data['fecha_limite'] ?? null) : null, 'updated_at' => now(), 'revision' => $current ? $current->revision + 1 : 0];
+                $values += ['id_incidencia' => $incidentId, 'fecha_limite' => $data['requiere_respuesta'] ? ($data['fecha_limite'] ?? null) : null, 'updated_at' => now(), 'revision' => $current ? $current->revision + 1 : 0];
                 if ($current) {
                     DB::table('correspondencia')->where('id_correspondencia', $id_correspondencia)->update($values);
                     $id = $id_correspondencia;
@@ -254,6 +261,7 @@ class CorrespondenciaController extends Controller
         }
 
         return Inertia::render('correspondencia-detalle', [
+            'canViewIncident' => $user->can('incidencias.ver'),
             'documento' => $item, 'isAdmin' => $admin, 'destinatarios' => $recipients,
             'archivos' => DB::table('archivos_correspondencia')->where('id_correspondencia', $id_correspondencia)->get(['id_archivo', 'nombre_archivo', 'clase', 'id_adjunto_incidencia']),
             'respuestas' => $responses->orderByDesc('id_respuesta')->get(['id_respuesta', 'id_destinatario', 'comentario', 'nombre_archivo', 'estado', 'observaciones', 'revision', 'created_at', 'revisado_at']),
@@ -367,6 +375,23 @@ class CorrespondenciaController extends Controller
         return back()->with('status', 'Seguimiento actualizado.');
     }
 
+    public function requestResponse(Request $request, int $id_correspondencia): RedirectResponse
+    {
+        $data = $request->validate(['revision' => ['required', 'integer', 'min:0'], 'nota' => ['required', 'string', 'max:3000'], 'fecha_limite' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:today']]);
+        DB::transaction(function () use ($request, $data, $id_correspondencia): void {
+            $item = $this->visible($request->user())->where('c.id_correspondencia', $id_correspondencia)->lockForUpdate()->first();
+            abort_unless($item, 404);
+            $this->revision($item, (int) $data['revision']);
+            if ($item->estado !== 'En seguimiento' || $item->requiere_respuesta) {
+                throw ValidationException::withMessages(['nota' => 'Solo puedes solicitar respuesta a un oficio en seguimiento que todavía no la requiere.']);
+            }
+            DB::table('correspondencia')->where('id_correspondencia', $id_correspondencia)->update(['requiere_respuesta' => true, 'fecha_limite' => $data['fecha_limite'] ?? null, 'revision' => $item->revision + 1, 'updated_at' => now()]);
+            $this->history($id_correspondencia, $request->user(), 'Respuesta solicitada', $data['nota'].(! empty($data['fecha_limite']) ? ' Fecha límite: '.$data['fecha_limite'] : ' Sin fecha límite.'));
+        });
+
+        return back()->with('status', 'Solicitud activada. El pasante podrá responder después de confirmar la recepción.');
+    }
+
     public function destroy(Request $request, int $id_correspondencia): RedirectResponse
     {
         $data = $request->validate(['revision' => ['required', 'integer', 'min:0']]);
@@ -401,7 +426,7 @@ class CorrespondenciaController extends Controller
         [$disk, $path] = $this->fileLocation($file);
         abort_unless($path && Storage::disk($disk)->exists($path), 404);
 
-        return Storage::disk($disk)->download($path, $file->nombre_archivo, ['Content-Type' => 'application/pdf', 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store']);
+        return ArchivoPrivado::response($request, $disk, $path, $file->nombre_archivo);
     }
 
     public function downloadResponse(Request $request, int $id_correspondencia, int $id_respuesta): StreamedResponse
@@ -414,6 +439,6 @@ class CorrespondenciaController extends Controller
         $file = $query->first();
         abort_unless($file && $file->ruta_archivo && Storage::disk('correspondencia')->exists($file->ruta_archivo), 404);
 
-        return Storage::disk('correspondencia')->download($file->ruta_archivo, $file->nombre_archivo, ['Content-Type' => 'application/pdf', 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store']);
+        return ArchivoPrivado::response($request, 'correspondencia', $file->ruta_archivo, $file->nombre_archivo);
     }
 }

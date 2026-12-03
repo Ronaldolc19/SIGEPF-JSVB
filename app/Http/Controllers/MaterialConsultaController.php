@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\ArchivoPrivado;
 use App\Models\User;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -172,7 +173,7 @@ class MaterialConsultaController extends Controller
         $material = $this->visible($request->user())->where('id_material', $id_material)->first();
         abort_unless($material && Storage::disk('consulta')->exists($material->ruta_archivo), 404);
 
-        return Storage::disk('consulta')->download($material->ruta_archivo, $material->nombre_archivo, ['Content-Type' => 'application/octet-stream', 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store']);
+        return ArchivoPrivado::response($request, 'consulta', $material->ruta_archivo, $material->nombre_archivo);
     }
 
     public function destroy(Request $request, int $id_material): RedirectResponse

@@ -27,23 +27,12 @@ type Props = {
     carreras: { id_promocion: number; id_carrera: number; nombre: string }[];
     unidades: { id_unidad: number; nom_unidad: string }[];
     actividades: { id_tipo_consulta: number; nombre: string; id_carrera: number | null }[];
-    categorias: { id_categoria_productividad: number; nombre: string }[];
+    categorias: { id_categoria_productividad: number; id_carrera: number | null; nombre: string }[];
     medidas: { id_unidad_medida: number; nombre: string }[];
     personas: { id_personal: number; nombre: string; ap: string; am: string }[];
     metas: { id_personal: number; cantidad: number }[];
 };
-export default function ProgramacionForm({
-    programacion: p,
-    locked,
-    promociones,
-    carreras,
-    unidades,
-    actividades,
-    categorias,
-    medidas,
-    personas,
-    metas,
-}: Props) {
+export default function ProgramacionForm({ programacion: p, locked, promociones, carreras, actividades, categorias, personas, metas }: Props) {
     const form = useForm({
         id_promocion: String(p?.id_promocion ?? ''),
         id_carrera: String(p?.id_carrera ?? ''),
@@ -63,7 +52,6 @@ export default function ProgramacionForm({
             label: 'Carrera',
             options: carreras.filter((c) => String(c.id_promocion) === form.data.id_promocion).map((c) => ({ id: c.id_carrera, nombre: c.nombre })),
         },
-        { key: 'id_unidad' as const, label: 'Unidad médica', options: unidades.map((u) => ({ id: u.id_unidad, nombre: u.nom_unidad })) },
         {
             key: 'id_tipo_consulta' as const,
             label: 'Actividad',
@@ -74,12 +62,9 @@ export default function ProgramacionForm({
         {
             key: 'id_categoria_productividad' as const,
             label: 'Categoría',
-            options: categorias.map((c) => ({ id: c.id_categoria_productividad, nombre: c.nombre })),
-        },
-        {
-            key: 'id_unidad_medida' as const,
-            label: 'Qué se contabiliza',
-            options: medidas.map((m) => ({ id: m.id_unidad_medida, nombre: m.nombre })),
+            options: categorias
+                .filter((c) => String(c.id_carrera) === form.data.id_carrera || c.id_categoria_productividad === p?.id_categoria_productividad)
+                .map((c) => ({ id: c.id_categoria_productividad, nombre: c.nombre })),
         },
     ];
     return (
@@ -178,7 +163,7 @@ export default function ProgramacionForm({
                             <InputError message={form.errors.fecha_fin} />
                         </label>
                         <label className="space-y-2">
-                            <span>Meta de la unidad (opcional)</span>
+                            <span>Meta de la programación (opcional)</span>
                             <Input
                                 type="number"
                                 min={0}
@@ -203,15 +188,14 @@ export default function ProgramacionForm({
                     </div>
                 </form>
                 <p className="text-muted-foreground text-sm">
-                    Si falta una opción, regístrala en los catálogos de actividades, categorías o unidades de medida antes de completar esta
-                    programación.
+                    Si falta una opción, regístrala en los catálogos de actividades, categorías antes de completar esta programación.
                 </p>
                 {p && (
                     <section className="bg-card space-y-4 rounded-xl border p-5">
                         <h2 className="text-lg font-semibold">Metas individuales del periodo</h2>
                         <p className="text-muted-foreground text-sm">
-                            Registra una meta únicamente cuando Enseñanza la haya definido para ese pasante. La meta de la unidad se conserva por
-                            separado. Una meta individual guardada se conserva como historial.
+                            Registra una meta únicamente cuando Enseñanza la haya definido para ese pasante. La meta de la programación se conserva
+                            por separado. Una meta individual guardada se conserva como historial.
                         </p>
                         <ul className="space-y-2">
                             {metas.map((m) => {
@@ -237,7 +221,7 @@ export default function ProgramacionForm({
                             }}
                         >
                             <label className="block space-y-2">
-                                <span>Pasante de esta promoción, carrera y unidad</span>
+                                <span>Pasante de esta promoción, carrera</span>
                                 <select
                                     required
                                     className="bg-background w-full rounded-md border p-2"

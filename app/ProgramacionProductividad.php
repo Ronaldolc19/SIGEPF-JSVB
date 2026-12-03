@@ -21,7 +21,7 @@ class ProgramacionProductividad
             ->where(fn (Builder $q): Builder => $q->whereNull('pf.fecha_termino')->orWhereColumn('pf.fecha_termino', '>=', 'pp.fecha_inicio'))
             ->whereExists(function (Builder $ads) use ($date): void {
                 $ads->selectRaw('1')->from('adscripciones_personal as ads')->whereColumn('ads.id_personal', 'pf.id_personal')
-                    ->whereColumn('ads.id_unidad', 'pp.id_unidad')->whereNull('ads.deleted_at');
+                    ->where(fn (Builder $q): Builder => $q->whereNull('pp.id_unidad')->orWhereColumn('ads.id_unidad', 'pp.id_unidad'))->whereNull('ads.deleted_at');
                 if ($date) {
                     $ads->where('ads.fecha_inicio', '<=', $date)->where(fn (Builder $q): Builder => $q->whereNull('ads.fecha_fin')->orWhere('ads.fecha_fin', '>=', $date));
                 } else {

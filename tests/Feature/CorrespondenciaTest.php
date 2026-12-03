@@ -111,6 +111,23 @@ test('external correspondence is recorded privately with its response and closur
     $this->get(route('correspondencia.show', $id))->assertInertia(fn (Assert $page) => $page->has('historial', 5));
 });
 
+test('administrator can request a response after publication without bypassing receipt confirmation', function () {
+    $id = correspondenceDraft($this, ['requiere_respuesta' => false]);
+    $recipient = correspondencePublish($this, $id);
+    $request = ['revision' => 1, 'nota' => 'Se solicita comprobante.', 'fecha_limite' => '2026-11-25'];
+    $this->actingAs($this->student)->post(route('correspondencia.requestResponse', $id), $request)->assertForbidden();
+    $this->post(route('correspondencia.respond', $id), ['id_destinatario' => $recipient, 'comentario' => 'Respuesta'])->assertForbidden();
+    $this->actingAs($this->admin)->post(route('correspondencia.requestResponse', $id), array_replace($request, ['revision' => 0]))->assertSessionHasErrors('revision');
+    $this->post(route('correspondencia.requestResponse', $id), $request)->assertSessionHasNoErrors();
+    $this->assertDatabaseHas('correspondencia', ['id_correspondencia' => $id, 'requiere_respuesta' => true, 'estado' => 'En seguimiento', 'revision' => 2]);
+    $this->assertDatabaseHas('historial_correspondencia', ['id_correspondencia' => $id, 'evento' => 'Respuesta solicitada']);
+    $this->actingAs($this->student)->post(route('correspondencia.respond', $id), ['id_destinatario' => $recipient, 'comentario' => 'Respuesta'])->assertSessionHasErrors('comentario');
+    $this->post(route('correspondencia.acknowledge', [$id, $recipient]))->assertSessionHasNoErrors();
+    $this->post(route('correspondencia.respond', $id), ['id_destinatario' => $recipient, 'comentario' => 'Respuesta', 'archivo' => correspondencePdf('respuesta.pdf')])->assertSessionHasNoErrors();
+    $this->assertDatabaseHas('respuestas_correspondencia', ['id_correspondencia' => $id, 'estado' => 'Pendiente', 'nombre_archivo' => 'respuesta.pdf']);
+    $this->assertDatabaseHas('correspondencia', ['id_correspondencia' => $id, 'estado' => 'En seguimiento']);
+});
+
 test('invalid attachments recipients and stale updates leave no partial files or records', function () {
     $this->actingAs($this->admin)->post(route('correspondencia.store'), $this->payload + ['archivo' => UploadedFile::fake()->create('bad.pdf', 10, 'text/plain')])->assertSessionHasErrors('archivo');
     $this->post(route('correspondencia.store'), array_replace($this->payload, ['destinatarios' => [999999], 'archivo' => correspondencePdf()]))->assertSessionHasErrors('destinatarios');
@@ -151,7 +168,43 @@ test('incident officios reuse the private file and cannot be broadcast to unrela
     $this->assertDatabaseCount('correspondencia', 1);
     correspondencePublish($this, $id);
     $this->actingAs($this->student)->get(route('correspondencia.download', [$id, $file->id_archivo]))->assertDownload('permiso.pdf');
+    $preview = route('correspondencia.download', [$id, $file->id_archivo, 'visualizar' => 1]);
+    $response = $this->get($preview)->assertOk()->assertHeader('Content-Type', 'application/pdf');
+    expect($response->headers->get('Content-Disposition'))->toStartWith('inline;');
     $this->actingAs($this->other)->get(route('correspondencia.download', [$id, $file->id_archivo]))->assertNotFound();
+    $this->get($preview)->assertNotFound();
+});
+
+test('new offices are created in correspondence and linked only to the incident owner', function () {
+    $category = DB::table('categorias')->insertGetId(['nombre' => 'Seguimiento']);
+    $type = DB::table('tipos_incidencias')->insertGetId(['nombre' => 'Ausencia', 'id_categoria' => $category]);
+    $incident = DB::table('incidencias')->insertGetId(['id_personal' => $this->personal->id_personal, 'id_tipo_incidencia' => $type, 'fecha_hecho' => '2026-11-17', 'fecha_registro' => '2026-11-17', 'descripcion' => 'Seguimiento', 'estado' => 'Registrada']);
+    $payload = $this->payload + ['id_incidencia' => $incident, 'archivo' => correspondencePdf()];
+    $this->actingAs($this->admin)->post(route('correspondencia.store'), array_replace($payload, ['destinatarios' => [$this->otherPersonal->id_personal]]))->assertSessionHasErrors('id_incidencia');
+    $this->post(route('correspondencia.store'), $payload)->assertSessionHasNoErrors();
+    $this->assertDatabaseHas('correspondencia', ['id_incidencia' => $incident]);
+    $this->assertDatabaseCount('adjuntos_incidencias', 0);
+    $this->get(route('correspondencia.create'))->assertInertia(fn (Assert $p) => $p->has('incidencias', 1)->missing('oficios'));
+});
+
+test('legacy incident offices migrate without losing files recipients or original history', function () {
+    $category = DB::table('categorias')->insertGetId(['nombre' => 'Seguimiento']);
+    $type = DB::table('tipos_incidencias')->insertGetId(['nombre' => 'Ausencia', 'id_categoria' => $category]);
+    $incident = DB::table('incidencias')->insertGetId(['id_personal' => $this->personal->id_personal, 'id_tipo_incidencia' => $type, 'fecha_hecho' => '2026-11-17', 'fecha_registro' => '2026-11-17', 'descripcion' => 'Seguimiento', 'estado' => 'Registrada']);
+    Storage::disk('incidencias')->put('original.pdf', "%PDF-1.4\n%%EOF");
+    $attachment = DB::table('adjuntos_incidencias')->insertGetId(['id_incidencia' => $incident, 'user_id' => $this->admin->id, 'clase' => 'oficio', 'asunto' => 'Oficio anterior', 'nombre_archivo' => 'original.pdf', 'ruta_archivo' => 'original.pdf']);
+    $migration = require database_path('migrations/2026_11_30_144653_link_correspondence_to_incidents.php');
+    $migration->down();
+    $migration->up();
+    $document = DB::table('correspondencia')->first();
+    expect($document->id_incidencia)->toBe($incident);
+    $this->assertDatabaseHas('destinatarios_correspondencia', ['id_correspondencia' => $document->id_correspondencia, 'id_personal' => $this->personal->id_personal]);
+    $this->assertDatabaseHas('adjuntos_incidencias', ['id_adjunto' => $attachment, 'ruta_archivo' => 'original.pdf']);
+    $this->assertDatabaseHas('historial_correspondencia', ['id_correspondencia' => $document->id_correspondencia, 'evento' => 'Oficio trasladado desde Incidencias']);
+    $file = DB::table('archivos_correspondencia')->first();
+    $this->actingAs($this->student)->get(route('correspondencia.download', [$document->id_correspondencia, $file->id_archivo]))->assertDownload('original.pdf');
+    $this->actingAs($this->other)->get(route('correspondencia.download', [$document->id_correspondencia, $file->id_archivo]))->assertNotFound();
+    $this->assertDatabaseCount('correspondencia', 1);
 });
 
 test('calendar narrows administrative correspondence without changing delivery permissions', function () {

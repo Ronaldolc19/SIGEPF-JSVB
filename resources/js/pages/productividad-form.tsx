@@ -14,6 +14,7 @@ type Registro = {
     revision: number;
     id_programacion: number | null;
     resultado: string;
+    tiene_evidencia: boolean;
 };
 type Props = {
     canSelectPersonal: boolean;
@@ -30,19 +31,19 @@ type Props = {
         id_programacion: number;
         id_personal: number;
         id_tipo_consulta: number;
-        id_unidad: number;
+        id_unidad: number | null;
         actividad: string;
         unidad_medida: string;
         fecha_inicio: string;
         fecha_fin: string;
         activa: boolean | number;
     }[];
-    adscripciones: { id_personal: number; id_unidad: number; fecha_inicio: string; fecha_fin: string | null }[];
+    adscripciones: { id_personal: number; id_unidad: number | null; fecha_inicio: string; fecha_fin: string | null }[];
     actividades: { id_tipo_consulta: number; nombre: string; id_carrera: number | null }[];
     hoy: string;
 };
 
-export default function ProductividadForm({ registro, participaciones, actividades, programaciones, adscripciones, hoy, canSelectPersonal }: Props) {
+export default function ProductividadForm({ registro, participaciones, actividades, programaciones, hoy, canSelectPersonal }: Props) {
     const form = useForm({
         id_personal: String(registro?.id_personal ?? (participaciones.length === 1 ? participaciones[0].id_personal : '')),
         id_tipo_consulta: String(registro?.id_tipo_consulta ?? ''),
@@ -52,24 +53,27 @@ export default function ProductividadForm({ registro, participaciones, actividad
         revision: registro?.revision ?? 0,
         id_programacion: String(registro?.id_programacion ?? ''),
         resultado: registro?.resultado ?? 'Realizada',
+        archivo: null as File | null,
     });
     const person = participaciones.find((p) => String(p.id_personal) === form.data.id_personal);
     const options = actividades.filter((a) => !a.id_carrera || person?.carreras.includes(a.id_carrera));
     const usesProgram = !!registro?.id_programacion || (!!person?.id_promocion && !(registro && !registro.id_programacion));
     const programs = programaciones.filter(
-        (p) =>
-            p.id_personal === person?.id_personal &&
-            (p.activa || p.id_programacion === registro?.id_programacion) &&
-            p.fecha_inicio <= form.data.fecha_actividad &&
-            p.fecha_fin >= form.data.fecha_actividad &&
-            adscripciones.some(
-                (a) =>
-                    a.id_personal === p.id_personal &&
-                    a.id_unidad === p.id_unidad &&
-                    a.fecha_inicio <= form.data.fecha_actividad &&
-                    (!a.fecha_fin || a.fecha_fin >= form.data.fecha_actividad),
-            ),
+        (p) => p.id_personal === person?.id_personal && (p.activa || p.id_programacion === registro?.id_programacion),
     );
+    const selectedProgram = programs.find((p) => String(p.id_programacion) === form.data.id_programacion);
+    const dateError =
+        person?.fecha_ingreso && hoy < person.fecha_ingreso
+            ? `Tu servicio inicia el ${person.fecha_ingreso}. Puedes consultar las actividades, pero registrar resultados a partir de esa fecha.`
+            : form.data.fecha_actividad > hoy
+              ? 'No puedes registrar actividades con fecha futura.'
+              : (person?.fecha_ingreso && form.data.fecha_actividad < person.fecha_ingreso) ||
+                  (person?.fecha_termino && form.data.fecha_actividad > person.fecha_termino)
+                ? 'Selecciona una fecha dentro de tu periodo de servicio.'
+                : selectedProgram &&
+                    (form.data.fecha_actividad < selectedProgram.fecha_inicio || form.data.fecha_actividad > selectedProgram.fecha_fin)
+                  ? `Esta actividad corresponde al periodo ${selectedProgram.fecha_inicio} al ${selectedProgram.fecha_fin}.`
+                  : null;
     const title = registro ? 'Editar actividad' : 'Registrar actividad';
     return (
         <AppLayout
@@ -83,7 +87,8 @@ export default function ProductividadForm({ registro, participaciones, actividad
                 <header>
                     <h1 className="text-2xl font-semibold">{title}</h1>
                     <p className="text-muted-foreground mt-2">
-                        Captura el total de una actividad en una fecha. El sistema la agrupa automáticamente en su semana.
+                        Puedes realizar cualquiera de las actividades de tu carrera durante tu periodo. Registra la fecha y cantidad; el sistema las
+                        agrupa por semana, sin un orden obligatorio.
                     </p>
                 </header>
                 {!participaciones.length && (
@@ -96,8 +101,10 @@ export default function ProductividadForm({ registro, participaciones, actividad
                     className="bg-card space-y-5 rounded-xl border p-5"
                     onSubmit={(event) => {
                         event.preventDefault();
-                        if (registro) form.put(route('productividad.update', registro.id_productividad));
-                        else form.post(route('productividad.store'));
+                        if (registro) {
+                            form.transform((data) => ({ ...data, _method: 'put' }));
+                            form.post(route('productividad.update', registro.id_productividad));
+                        } else form.post(route('productividad.store'));
                     }}
                 >
                     {canSelectPersonal ? (
@@ -129,9 +136,14 @@ export default function ProductividadForm({ registro, participaciones, actividad
                         </div>
                     ) : null}
                     <InputError message={form.errors.id_personal} />
+                    {dateError && (
+                        <p role="status" className="bg-muted rounded-lg p-3 text-sm">
+                            {dateError}
+                        </p>
+                    )}
                     {usesProgram ? (
                         <label className="block space-y-2">
-                            <span>Actividad programada para tu promoción y fecha</span>
+                            <span>Actividad de tu carrera y promoción</span>
                             <select
                                 required
                                 disabled={!!registro}
@@ -149,14 +161,14 @@ export default function ProductividadForm({ registro, participaciones, actividad
                                 <option value="">Seleccionar actividad</option>
                                 {programs.map((p) => (
                                     <option key={p.id_programacion} value={p.id_programacion}>
-                                        {p.actividad} · {p.unidad_medida}
+                                        {p.actividad}
                                     </option>
                                 ))}
                             </select>
                             <InputError message={form.errors.id_programacion} />
                             {!programs.length && (
                                 <p role="status" className="text-sm">
-                                    No hay programación habilitada para esta fecha y adscripción. Solicita a Enseñanza revisar las actividades de tu
+                                    No hay actividades habilitadas para tu carrera y periodo. Solicita a Enseñanza revisar tu carrera, adscripción y
                                     promoción.
                                 </p>
                             )}
@@ -248,12 +260,23 @@ export default function ProductividadForm({ registro, participaciones, actividad
                     </label>
                     <p className="text-muted-foreground text-sm">Describe la actividad de forma general, sin nombres ni datos de pacientes.</p>
                     <InputError message={form.errors.descripcion} />
+                    <label className="block space-y-2">
+                        <span>Evidencia (opcional)</span>
+                        <Input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => form.setData('archivo', e.target.files?.[0] ?? null)} />
+                        <p className="text-muted-foreground text-sm">PDF, JPG o PNG, hasta 10 MB. Evita incluir datos de pacientes.</p>
+                        {registro?.tiene_evidencia && (
+                            <p className="text-sm">Ya existe una evidencia. Adjunta otra solamente si deseas reemplazarla.</p>
+                        )}
+                        <InputError message={form.errors.archivo} />
+                    </label>
                     <InputError message={form.errors.revision} />
                     {registro && (
                         <p className="text-muted-foreground text-sm">Al guardar cambios, la actividad quedará nuevamente pendiente de revisión.</p>
                     )}
                     <div className="flex flex-wrap gap-3">
-                        <Button disabled={form.processing || !person || (usesProgram ? !programs.length : !options.length)}>Guardar actividad</Button>
+                        <Button disabled={form.processing || !!dateError || !person || (usesProgram ? !programs.length : !options.length)}>
+                            Guardar actividad
+                        </Button>
                         <Button variant="outline" asChild>
                             <Link href={route('productividad.index')}>Cancelar</Link>
                         </Button>

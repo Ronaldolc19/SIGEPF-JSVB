@@ -29,6 +29,7 @@ export function PromotionCalendar() {
     if (!calendar) return null;
     const currentRoute = route().current() ?? '';
     const destination = [
+        'administrador.dashboard',
         'personal.index',
         'expedientes.index',
         'incidencias.index',
@@ -40,7 +41,12 @@ export function PromotionCalendar() {
         ? currentRoute
         : 'personal.index';
     const select = (value: string) => {
-        form.transform(() => ({ promocion: value, destino: destination }));
+        const parameters = new URL(window.location.href).searchParams;
+        form.transform(() => ({
+            promocion: value,
+            destino: destination,
+            ...(destination === 'administrador.dashboard' ? { desde: parameters.get('desde'), hasta: parameters.get('hasta') } : {}),
+        }));
         form.post(route('promociones.select'), { onSuccess: () => setOpen(false) });
     };
     const options = calendar.options.filter((p) => p.nombre.toLocaleLowerCase('es').includes(search.toLocaleLowerCase('es')));

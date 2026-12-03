@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\ArchivoPrivado;
 use App\Models\PersonalFormacion;
 use App\Models\User;
 use App\Promociones;
@@ -157,9 +158,7 @@ class ExpedienteController extends Controller
         $file = $this->file($request, $id_personal, $id_archivo_expediente);
         abort_unless(Storage::disk('expedientes')->exists($file->ruta_archivo), 404);
 
-        return Storage::disk('expedientes')->download($file->ruta_archivo, $file->nombre_archivo, [
-            'Content-Type' => 'application/octet-stream', 'X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store',
-        ]);
+        return ArchivoPrivado::response($request, 'expedientes', $file->ruta_archivo, $file->nombre_archivo);
     }
 
     public function destroy(Request $request, int $id_personal, int $id_archivo_expediente): RedirectResponse

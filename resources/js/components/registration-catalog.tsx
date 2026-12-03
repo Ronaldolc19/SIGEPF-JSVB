@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Input } from '@/components/ui/input';
 import { useState } from 'react';
 
-type Props = React.ComponentProps<typeof CatalogReference>;
+type Props = React.ComponentProps<typeof CatalogReference> & { allowCreate?: boolean };
 const simpleCatalogs = [
     'generos',
     'nacionalidades',
@@ -36,7 +36,7 @@ export function RegistrationCatalog(props: Props) {
     return (
         <div className="space-y-2">
             <CatalogReference {...props} key={revision} />
-            {simpleCatalogs.includes(props.catalogo) && (
+            {props.allowCreate !== false && simpleCatalogs.includes(props.catalogo) && (
                 <Button
                     type="button"
                     variant="link"

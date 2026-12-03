@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\ArchivoPrivado;
 use App\Models\PersonalFormacion;
 use App\Models\User;
 use App\ProgramacionProductividad;
@@ -12,10 +13,13 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 class ProductividadController extends Controller
 {
@@ -85,6 +89,7 @@ class ProductividadController extends Controller
             $record->canDelete = $owner && $canDelete && $record->estado !== 'Validada';
             $record->canReview = $canReview && in_array($record->id_personal, $reviewIds)
                 && ($isAdmin || $record->id_persona !== $user->id_persona);
+            $record->tiene_evidencia = (bool) $record->evidencia;
             unset($record->evidencia);
 
             return $record;
@@ -110,6 +115,7 @@ class ProductividadController extends Controller
             $person = $this->people($request->user())->findOrFail($record->id_personal);
             $this->assertWriter($request->user(), $person);
             abort_if($record->estado === 'Validada', 403);
+            $record->tiene_evidencia = (bool) $record->evidencia;
             unset($record->evidencia);
         }
         $people = $this->people($request->user());
@@ -150,7 +156,7 @@ class ProductividadController extends Controller
         $applicable = ProgramacionProductividad::forPeople([$id_personal])->pluck('pp.id_programacion');
         $ids = $applicable->merge($records->pluck('id_programacion')->filter())->unique();
         $goals = DB::table('metas_productividad_personal')->where('id_personal', $id_personal)->get()->keyBy('id_programacion');
-        $programs = DB::table('programacion_productividad as pp')->join('unidades_medicas as u', 'u.id_unidad', '=', 'pp.id_unidad')
+        $programs = DB::table('programacion_productividad as pp')->leftJoin('unidades_medicas as u', 'u.id_unidad', '=', 'pp.id_unidad')
             ->whereIn('pp.id_programacion', $ids)->select('pp.*', 'u.nom_unidad')->orderBy('pp.categoria')->orderBy('pp.actividad')->get();
         $rows = $programs->map(function (object $program) use ($records, $goals): array {
             $items = $records->where('id_programacion', $program->id_programacion);
@@ -188,6 +194,7 @@ class ProductividadController extends Controller
     public function save(Request $request, ?int $id_productividad = null): RedirectResponse
     {
         $data = $request->validate([
+            'archivo' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'extensions:pdf,jpg,jpeg,png', 'max:10240'],
             'id_personal' => ['required', 'integer'], 'id_tipo_consulta' => ['required', 'integer'],
             'id_programacion' => ['nullable', 'integer'], 'resultado' => ['sometimes', Rule::in(['Realizada', 'Sin actividad', 'No aplica'])],
             'fecha_actividad' => ['required', 'date_format:Y-m-d', 'before_or_equal:today'],
@@ -202,55 +209,82 @@ class ProductividadController extends Controller
         if ($data['resultado'] !== 'Realizada' && empty(trim($data['descripcion'] ?? ''))) {
             throw ValidationException::withMessages(['descripcion' => 'Explica por qué no se realizó la actividad o por qué no aplica.']);
         }
-        DB::transaction(function () use ($request, $data, $id_productividad): void {
-            $person = $this->people($request->user())->lockForUpdate()->findOrFail($data['id_personal']);
-            $this->assertWriter($request->user(), $person);
-            $record = $id_productividad ? $this->records($request->user())->where('id_productividad', $id_productividad)->lockForUpdate()->first() : null;
-            abort_if($id_productividad && (! $record || $record->id_personal !== $person->id_personal), 404);
-            if ($record) {
-                $this->checkRevision($record, (int) $data['revision']);
-                abort_if($record->estado === 'Validada', 403);
-                if ($record->id_programacion !== $data['id_programacion']) {
-                    throw ValidationException::withMessages(['id_programacion' => 'La captura conserva su programación original.']);
+        $newPath = null;
+        $oldPath = null;
+        try {
+            DB::transaction(function () use ($request, $data, $id_productividad, &$newPath, &$oldPath): void {
+                $person = $this->people($request->user())->lockForUpdate()->findOrFail($data['id_personal']);
+                $this->assertWriter($request->user(), $person);
+                $record = $id_productividad ? $this->records($request->user())->where('id_productividad', $id_productividad)->lockForUpdate()->first() : null;
+                abort_if($id_productividad && (! $record || $record->id_personal !== $person->id_personal), 404);
+                if ($record) {
+                    $this->checkRevision($record, (int) $data['revision']);
+                    abort_if($record->estado === 'Validada', 403);
+                    if ($record->id_programacion !== $data['id_programacion']) {
+                        throw ValidationException::withMessages(['id_programacion' => 'La captura conserva su programación original.']);
+                    }
                 }
-            }
-            if ($person->estado !== 'En formacion' || ! $person->fecha_ingreso || $data['fecha_actividad'] < $person->fecha_ingreso->toDateString()
-                || ($person->fecha_termino && $data['fecha_actividad'] > $person->fecha_termino->toDateString())) {
-                throw ValidationException::withMessages(['fecha_actividad' => 'La actividad debe estar dentro del periodo de una participación en formación.']);
-            }
-            $program = null;
-            if ($data['id_programacion']) {
-                $program = ProgramacionProductividad::forPeople([$person->id_personal], $data['fecha_actividad'])
-                    ->where('pp.id_programacion', $data['id_programacion'])->lockForUpdate()->first();
-                if (! $program || (! $record && ! $program->activa) || $program->id_tipo_consulta !== (int) $data['id_tipo_consulta']) {
-                    throw ValidationException::withMessages(['id_programacion' => 'La actividad no está habilitada para esta promoción, carrera, adscripción y fecha.']);
+                if ($person->estado !== 'En formacion' || ! $person->fecha_ingreso || $data['fecha_actividad'] < $person->fecha_ingreso->toDateString()
+                    || ($person->fecha_termino && $data['fecha_actividad'] > $person->fecha_termino->toDateString())) {
+                    throw ValidationException::withMessages(['fecha_actividad' => 'La actividad debe estar dentro del periodo de una participación en formación.']);
                 }
-            } elseif ($person->id_promocion && ! $record) {
-                throw ValidationException::withMessages(['id_programacion' => 'Selecciona una actividad programada por Enseñanza para tu promoción.']);
+                $program = null;
+                if ($data['id_programacion']) {
+                    $program = ProgramacionProductividad::forPeople([$person->id_personal], $data['fecha_actividad'])
+                        ->where('pp.id_programacion', $data['id_programacion'])->lockForUpdate()->first();
+                    if (! $program || (! $record && ! $program->activa) || $program->id_tipo_consulta !== (int) $data['id_tipo_consulta']) {
+                        throw ValidationException::withMessages(['id_programacion' => 'La actividad no está habilitada para esta promoción, carrera, adscripción y fecha.']);
+                    }
+                } elseif ($person->id_promocion && ! $record) {
+                    throw ValidationException::withMessages(['id_programacion' => 'Selecciona una actividad programada por Enseñanza para tu promoción.']);
+                }
+                $activity = DB::table('tipos_consultas')->where('id_tipo_consulta', $data['id_tipo_consulta'])->lockForUpdate()->first();
+                if (! $activity || (! $program && ($activity->deleted_at || ($activity->id_carrera && ! DB::table('datos_academicos')->where('id_personal', $person->id_personal)->where('id_carrera', $activity->id_carrera)->whereNull('deleted_at')->exists())))) {
+                    throw ValidationException::withMessages(['id_tipo_consulta' => 'Selecciona una actividad vigente que corresponda a tu carrera.']);
+                }
+                $duplicate = DB::table('productividad')->whereNull('deleted_at')->where('id_personal', $person->id_personal)
+                    ->where('id_tipo_consulta', $data['id_tipo_consulta'])->where('fecha_actividad', $data['fecha_actividad']);
+                if ($record) {
+                    $duplicate->where('id_productividad', '!=', $id_productividad);
+                }
+                if ($duplicate->exists()) {
+                    throw ValidationException::withMessages(['fecha_actividad' => 'Ya registraste esta actividad en esa fecha. Edita el registro existente para ajustar su cantidad.']);
+                }
+                $values = collect($data)->only(['id_personal', 'id_tipo_consulta', 'fecha_actividad', 'num_actividades', 'descripcion', 'id_programacion', 'resultado'])->all();
+                $values['actividad_snapshot'] = $program?->actividad ?? (($record && $record->id_tipo_consulta === (int) $data['id_tipo_consulta']) ? ($record->actividad_snapshot ?? $activity->nombre) : $activity->nombre);
+                $values += ['estado' => 'Registrada', 'observaciones' => null, 'revisado_por' => null, 'fecha_revision' => null, 'revision' => $record ? $record->revision + 1 : 0, 'updated_at' => now()];
+                if ($request->hasFile('archivo')) {
+                    $newPath = $request->file('archivo')->store('evidencias', 'productividad');
+                    $oldPath = $record?->evidencia;
+                    $values['evidencia'] = $newPath;
+                }
+                if ($record) {
+                    DB::table('productividad')->where('id_productividad', $id_productividad)->update($values);
+                } else {
+                    DB::table('productividad')->insert($values + ['fecha_registro' => now(), 'created_at' => now()]);
+                }
+            });
+
+        } catch (Throwable $error) {
+            if ($newPath) {
+                Storage::disk('productividad')->delete($newPath);
             }
-            $activity = DB::table('tipos_consultas')->where('id_tipo_consulta', $data['id_tipo_consulta'])->lockForUpdate()->first();
-            if (! $activity || (! $program && ($activity->deleted_at || ($activity->id_carrera && ! DB::table('datos_academicos')->where('id_personal', $person->id_personal)->where('id_carrera', $activity->id_carrera)->whereNull('deleted_at')->exists())))) {
-                throw ValidationException::withMessages(['id_tipo_consulta' => 'Selecciona una actividad vigente que corresponda a tu carrera.']);
-            }
-            $duplicate = DB::table('productividad')->whereNull('deleted_at')->where('id_personal', $person->id_personal)
-                ->where('id_tipo_consulta', $data['id_tipo_consulta'])->where('fecha_actividad', $data['fecha_actividad']);
-            if ($record) {
-                $duplicate->where('id_productividad', '!=', $id_productividad);
-            }
-            if ($duplicate->exists()) {
-                throw ValidationException::withMessages(['fecha_actividad' => 'Ya registraste esta actividad en esa fecha. Edita el registro existente para ajustar su cantidad.']);
-            }
-            $values = collect($data)->only(['id_personal', 'id_tipo_consulta', 'fecha_actividad', 'num_actividades', 'descripcion', 'id_programacion', 'resultado'])->all();
-            $values['actividad_snapshot'] = $program?->actividad ?? (($record && $record->id_tipo_consulta === (int) $data['id_tipo_consulta']) ? ($record->actividad_snapshot ?? $activity->nombre) : $activity->nombre);
-            $values += ['estado' => 'Registrada', 'observaciones' => null, 'revisado_por' => null, 'fecha_revision' => null, 'revision' => $record ? $record->revision + 1 : 0, 'updated_at' => now()];
-            if ($record) {
-                DB::table('productividad')->where('id_productividad', $id_productividad)->update($values);
-            } else {
-                DB::table('productividad')->insert($values + ['fecha_registro' => now(), 'created_at' => now()]);
-            }
-        });
+            throw $error;
+        }
+        if ($oldPath && str_starts_with($oldPath, 'evidencias/')) {
+            Storage::disk('productividad')->delete($oldPath);
+        }
 
         return to_route('productividad.index', ['semana' => $data['fecha_actividad'], 'personal' => $data['id_personal']])->with('success', 'Actividad guardada.');
+    }
+
+    public function evidence(Request $request, int $id_productividad): StreamedResponse
+    {
+        $record = $this->records($request->user())->where('id_productividad', $id_productividad)->first();
+        abort_unless($record && $record->evidencia && str_starts_with($record->evidencia, 'evidencias/'), 404);
+        abort_unless(Storage::disk('productividad')->exists($record->evidencia), 404);
+
+        return ArchivoPrivado::response($request, 'productividad', $record->evidencia, 'evidencia.'.pathinfo($record->evidencia, PATHINFO_EXTENSION));
     }
 
     private function checkRevision(object $record, int $revision): void

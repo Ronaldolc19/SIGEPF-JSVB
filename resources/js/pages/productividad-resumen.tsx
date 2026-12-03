@@ -46,7 +46,7 @@ export default function Resumen({
                     </p>
                     <p className="text-muted-foreground mt-2">
                         Acumulado del periodo de cada actividad. Los porcentajes consideran solamente cantidades validadas. La aportación a la meta de
-                        la unidad no equivale al cumplimiento de una meta individual.
+                        la programación no equivale al cumplimiento de una meta individual.
                     </p>
                 </header>
                 {!filas.length && (
@@ -62,11 +62,11 @@ export default function Resumen({
                                 <tr>
                                     {[
                                         'Actividad y periodo',
-                                        'Meta unidad',
+                                        'Meta programada',
                                         'Meta individual',
                                         'Capturado',
                                         'Validado',
-                                        'Aportación unidad',
+                                        'Aportación a la meta',
                                         'Avance individual',
                                         'Registro',
                                     ].map((h) => (

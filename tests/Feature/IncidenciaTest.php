@@ -84,7 +84,7 @@ test('administrator registers reviews closes and reopens preserving a history an
     expect(DB::table('seguimientos_incidencias')->where('estado_nuevo', 'Cerrada')->value('nota'))->toContain('Permiso autorizado');
 });
 
-test('only administrator publishes PDF offices and only owner can download them', function () {
+test('incident uploads accept evidence only and protect its downloads', function () {
     Storage::fake('incidencias');
     $data = incidencePayload();
     $personal = PersonalFormacion::findOrFail($data['id_personal']);
@@ -92,11 +92,13 @@ test('only administrator publishes PDF offices and only owner can download them'
     $this->actingAs($admin)->post(route('incidencias.store'), $data)->assertSessionHasNoErrors();
     $id = DB::table('incidencias')->value('id_incidencia');
     $office = ['clase' => 'oficio', 'asunto' => 'Permiso para actividades', 'numero_oficio' => 'JS09/12', 'fecha_oficio' => '2026-11-05', 'archivo' => UploadedFile::fake()->create('permiso.pdf', 30, 'application/pdf')];
-    $this->post(route('incidencias.attachment', $id), $office)->assertSessionHasNoErrors();
+    $this->post(route('incidencias.attachment', $id), $office)->assertSessionHasErrors('clase');
+    $evidence = ['clase' => 'evidencia', 'asunto' => 'Respaldo', 'archivo' => UploadedFile::fake()->create('respaldo.pdf', 30, 'application/pdf')];
+    $this->post(route('incidencias.attachment', $id), $evidence)->assertSessionHasNoErrors();
     $file = DB::table('adjuntos_incidencias')->first();
     Storage::disk('incidencias')->assertExists($file->ruta_archivo);
-    $this->actingAs(incidenceAccount('pasante', $personal->id_persona))->get(route('incidencias.show', $id))->assertInertia(fn (Assert $page) => $page->where('canManage', false)->where('canReview', false)->where('archivos.0.numero_oficio', 'JS09/12')->missing('archivos.0.ruta_archivo'));
-    $this->get(route('incidencias.download', [$id, $file->id_adjunto]))->assertDownload('permiso.pdf');
+    $this->actingAs(incidenceAccount('pasante', $personal->id_persona))->get(route('incidencias.show', $id))->assertInertia(fn (Assert $page) => $page->where('canManage', false)->where('canReview', false)->where('archivos.0.clase', 'evidencia')->missing('archivos.0.ruta_archivo'));
+    $this->get(route('incidencias.download', [$id, $file->id_adjunto]))->assertDownload('respaldo.pdf');
     $this->post(route('incidencias.attachment', $id), $office)->assertForbidden();
     $this->post(route('incidencias.followup', $id), [])->assertForbidden();
     $this->actingAs(incidenceAccount('pasante', PersonalFormacion::factory()->create()->id_persona))->get(route('incidencias.show', $id))->assertNotFound();
@@ -104,7 +106,7 @@ test('only administrator publishes PDF offices and only owner can download them'
     $this->get(route('incidencias.index'))->assertInertia(fn (Assert $page) => $page->has('incidencias.data', 0));
     $advisor = Asesor::factory()->create();
     AsignacionAsesor::factory()->create(['id_asesor' => $advisor->id_asesor, 'id_personal' => $personal->id_personal]);
-    $this->actingAs(incidenceAccount('asesor', $advisor->id_persona))->post(route('incidencias.attachment', $id), $office)->assertForbidden();
+    $this->actingAs(incidenceAccount('asesor', $advisor->id_persona))->post(route('incidencias.attachment', $id), $office)->assertSessionHasErrors('clase');
 });
 
 test('advisor can register and follow assigned trainees but cannot decide results or access others', function () {
@@ -169,7 +171,7 @@ test('invalid offices do not create private files', function () {
     $data = incidencePayload();
     $this->actingAs(incidenceAccount('administrador'))->post(route('incidencias.store'), $data)->assertSessionHasNoErrors();
     $id = DB::table('incidencias')->value('id_incidencia');
-    $this->post(route('incidencias.attachment', $id), ['clase' => 'oficio', 'asunto' => 'Permiso', 'archivo' => UploadedFile::fake()->image('oficio.png')])->assertSessionHasErrors(['archivo', 'numero_oficio', 'fecha_oficio']);
+    $this->post(route('incidencias.attachment', $id), ['clase' => 'oficio', 'asunto' => 'Permiso', 'archivo' => UploadedFile::fake()->image('oficio.png')])->assertSessionHasErrors('clase');
     $this->assertDatabaseCount('adjuntos_incidencias', 0);
     expect(Storage::disk('incidencias')->allFiles())->toBe([]);
 });
